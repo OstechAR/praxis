@@ -1,0 +1,1866 @@
+<title>Financial Life Simulation</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: full-bleed 3D stage; phone = bottom sheet, wide = right-hand panel. Single dark look (the Praxis black stage). */
+:root {
+  --stage: #000000;      /* the void */
+  --panel: #0c0e12;      /* sheets and panels */
+  --raise: #181b21;      /* buttons, rows */
+  --line: rgba(255,255,255,.09);
+  --ink: #f4f5f7;        /* white: neutral structure + text */
+  --muted: #98a0ad;
+  --dim: #5c6370;
+  --gold: #e2a93b;       /* money and value */
+  --blue: #2f7bea;       /* systems and information */
+  --red: #d64541;        /* loss, debt, danger */
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r: 18px;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--stage); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.4; overflow: hidden; -webkit-font-smoothing: antialiased; }
+#app { position: relative; height: 100%; overflow: hidden; }
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.gold { color: var(--gold); } .blue { color: var(--blue); } .red { color: var(--red); }
+.hint { color: var(--muted); font-size: 13px; }
+.warn { color: var(--red); font-size: 13px; font-weight: 600; }
+.center { text-align: center; }
+h2, h3 { text-wrap: balance; margin: 0; }
+h3 { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin-bottom: 8px; }
+
+/* HUD */
+#hud { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); left: max(14px, env(safe-area-inset-left, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 3; }
+.cap { background: color-mix(in srgb, var(--panel) 82%, transparent); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px 11px; pointer-events: auto; backdrop-filter: blur(8px); }
+#hud-month { font-weight: 700; font-size: 19px; letter-spacing: .02em; text-transform: uppercase; }
+#hud-sub { color: var(--muted); font-size: 12px; font-weight: 500; }
+#hud-track { display: flex; gap: 4px; margin-top: 8px; }
+#hud-track i { width: 14px; height: 3px; border-radius: 2px; background: #2c313a; }
+#hud-track i.past { background: var(--gold); } #hud-track i.now { background: var(--ink); }
+#hud-info { pointer-events: auto; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--panel) 82%, transparent); border: 1px solid var(--line); display: grid; place-items: center; backdrop-filter: blur(8px); }
+#hud-info svg { width: 18px; height: 18px; fill: var(--ink); }
+
+/* sheet */
+.sheet { box-sizing: border-box; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; max-height: 62%; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--panel); border-top: 1px solid var(--line); border-radius: 26px 26px 0 0;
+  padding: 18px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; gap: 14px; box-shadow: 0 -20px 40px rgba(0,0,0,.45); }
+.sheet::before { content: ""; align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #3a404a; flex: none; margin-top: -6px; }
+.sheet.day { max-height: 44%; }
+.sheet.morning { max-height: 64%; }
+.sheet.end { max-height: 66%; }
+/* Desktop dashboard (body.desk is set by the game script, which also tells the 3D camera the column widths):
+   situation column | scene | action column. */
+body.desk .sheet { left: auto; right: 0; top: 0; bottom: 0; width: var(--R); max-height: none; border-radius: 0; border-top: 0; border-left: 1px solid var(--line);
+  padding: calc(24px + env(safe-area-inset-top, 0px)) max(22px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 22px; justify-content: flex-start; box-shadow: none; gap: 16px; }
+body.desk .sheet::before { display: none; }
+body.desk #hud, body.desk #hud-info { display: none !important; }
+body.desk #fader, body.desk #overlay { left: var(--L); right: var(--R); }
+body.desk .event h2 { font-size: 26px; }
+body.desk .sheet.night { justify-content: center; text-align: center; }
+body.desk .sheet.night .night-top h2 { font-size: 22px; }
+body.desk .sheet.night .chips { justify-content: center; }
+body.desk .sheet.night .night-mid { margin-top: 28px; }
+#side { position: absolute; left: 0; top: 0; bottom: 0; width: var(--L); z-index: 4; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line);
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+.side-in { display: flex; flex-direction: column; gap: 22px; }
+.mo .m { font-size: 26px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.mo .sub { color: var(--muted); font-size: 13px; font-weight: 500; }
+.mo .trk { display: flex; gap: 4px; margin-top: 10px; }
+.mo .trk i { flex: 1; height: 4px; border-radius: 2px; background: #2c313a; }
+.mo .trk i.past { background: var(--gold); } .mo .trk i.now { background: var(--ink); }
+.ledger { list-style: none; margin: 0; padding: 0; }
+.ledger li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ledger li:last-child { border-bottom: 0; }
+.ledger .l { font-size: 14px; color: var(--ink); display: flex; flex-direction: column; min-width: 0; }
+.ledger .l small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ledger .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger .v.muted { color: var(--dim); }
+#side .story li { grid-template-columns: 34px 1fr auto; font-size: 13px; }
+
+/* Strain meter */
+.strain { display: flex; flex-direction: column; gap: 8px; }
+.strain-top { display: flex; justify-content: space-between; align-items: baseline; }
+.strain .lab { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+.strain .word { font-size: 14px; font-weight: 600; color: var(--muted); }
+.spips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.spips i { height: 8px; border-radius: 4px; background: #2c313a; }
+.spips i.on { background: #9a7b5a; }
+.strain.lvl3 .spips i.on, .strain.lvl4 .spips i.on, .strain.lvl5 .spips i.on { background: var(--red); }
+.strain.lvl3 .word, .strain.lvl4 .word, .strain.lvl5 .word { color: var(--red); }
+.strain .hint { margin: 0; }
+.strain.compact { flex-direction: row; align-items: center; gap: 12px; }
+.strain.compact .strain-top { gap: 8px; flex: none; }
+.strain.compact .spips { flex: 1; max-width: 160px; }
+.sheet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sheet-head h2 { font-size: 24px; font-weight: 700; }
+.date { color: var(--muted); font-size: 13px; font-weight: 500; }
+
+/* accounts */
+.accts { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); background: var(--raise); border: 1px solid var(--line); border-radius: var(--r); }
+.acct { display: flex; flex-direction: column; align-items: center; padding: 12px 4px; gap: 2px; min-width: 0; }
+.acct + .acct { border-left: 1px solid var(--line); }
+.acct .lab { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.acct .val { font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.accts.compact .acct { padding: 8px 2px; } .accts.compact .val { font-size: 16px; }
+
+.block { display: flex; flex-direction: column; gap: 8px; }
+.block.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.block.row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+@media (max-width: 380px) { .block.two { grid-template-columns: 1fr; } }
+.seg { display: flex; gap: 6px; }
+.seg.wrap { flex-wrap: wrap; }
+.seg button { flex: 1 1 auto; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--raise); color: var(--muted); font-size: 13px; font-weight: 600; padding: 8px 10px; }
+.seg button.on { background: var(--ink); color: #0c0e12; border-color: var(--ink); }
+.amount { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; }
+.amount .btn.small { padding: 0 14px; }
+.amount input { width: 100%; accent-color: var(--gold); }
+.amount output { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+.sched { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sched li, .story li, .facts li { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+.facts li { grid-template-columns: 1fr auto; }
+.sched li:last-child, .story li:last-child, .facts li:last-child { border-bottom: 0; }
+.sched .d, .story .d { color: var(--dim); font-size: 12.5px; }
+.story, .facts { list-style: none; margin: 0; padding: 0; }
+
+.btn { min-height: 52px; border-radius: 26px; border: 1px solid var(--line); background: var(--raise); font-weight: 600; font-size: 16px; padding: 0 22px; }
+.btn.primary { background: var(--gold); color: #141109; border-color: var(--gold); }
+.btn.ghost { background: transparent; }
+.btn.small { min-height: 40px; font-size: 14px; padding: 0 16px; border-radius: 20px; background: var(--ink); color: #0c0e12; }
+.btn.small.ghost { background: transparent; color: var(--ink); }
+.btn:disabled { opacity: .38; cursor: default; }
+#start { position: sticky; bottom: 0; flex: none; box-shadow: 0 -14px 18px var(--panel); }
+
+/* day */
+.day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.day { font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 34px; margin: 2px 6px 0; }
+.track::before, .track .fill { content: ""; position: absolute; top: 8px; left: 0; height: 4px; border-radius: 2px; background: #2c313a; right: 0; }
+.track .fill { background: var(--ink); right: auto; transition: width .25s; }
+.track .mk { position: absolute; top: 18px; transform: translateX(-50%); font-size: 11px; color: var(--dim); font-weight: 600; }
+.track .mk b { position: absolute; top: -14px; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--panel); border: 2px solid #3a404a; }
+.track .mk.done { color: var(--muted); } .track .mk.done b { border-color: var(--gold); background: var(--gold); }
+.track .sun { position: absolute; top: 2px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #ffd68c; box-shadow: 0 0 14px #ffc96d; transition: left .25s; }
+.ticker { list-style: none; margin: 0; padding: 0; min-height: 96px; display: flex; flex-direction: column; gap: 2px; }
+.ticker li { display: grid; grid-template-columns: 40px 1fr auto; gap: 8px; font-size: 14px; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.ticker li:first-child { font-weight: 600; }
+.ticker .d { color: var(--dim); font-size: 12.5px; }
+.ticker li.gold .amt { color: var(--gold); } .ticker li.red, .ticker li.red .amt { color: var(--red); }
+
+/* choices */
+.event { display: flex; align-items: center; gap: 12px; }
+.event .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--red); box-shadow: 0 0 12px var(--red); }
+.event.gold .dot { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
+.event.blue .dot { background: var(--blue); box-shadow: 0 0 12px var(--blue); }
+.event h2 { font-size: 23px; font-weight: 700; }
+.lead { margin: -4px 0 0; color: var(--muted); font-size: 15px; max-width: 46ch; }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; border-radius: 16px; background: var(--raise); border: 1px solid var(--line); text-align: left; }
+.opt .t { font-weight: 600; font-size: 15.5px; display: flex; align-items: center; gap: 10px; white-space: nowrap; flex: none; }
+.opt .t::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); flex: none; }
+.opt.red .t::before { background: var(--red); } .opt.blue .t::before { background: var(--blue); }
+.opt .r { color: var(--gold); font-size: 13px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; }
+.opt.red .r { color: var(--red); } .opt.blue .r { color: var(--muted); }
+.opt:not(:disabled):hover { border-color: rgba(255,255,255,.22); }
+.opt:disabled { cursor: default; background: transparent; }
+.opt:disabled .t, .opt:disabled .r { color: var(--dim); }
+.opt:disabled .t::before { display: none; }
+.lock { width: 14px; height: 14px; fill: var(--dim); stroke: var(--dim); }
+
+/* night overlay */
+#overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 40px) max(16px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(to bottom, rgba(0,0,0,.6), transparent 26%, transparent 62%, rgba(0,0,0,.75)); }
+.night-top h2 { font-size: 20px; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; }
+.chip.red { border-color: color-mix(in srgb, var(--red) 70%, transparent); background: color-mix(in srgb, var(--red) 18%, var(--panel)); }
+.night-mid { margin-top: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.moon { width: 34px; height: 34px; fill: #c8d6ff; margin-bottom: 6px; }
+.big { font-size: 22px; font-weight: 600; margin: 0; }
+.night-mid .hint { margin: 0; font-size: 15px; }
+.dots { display: flex; gap: 8px; margin-top: 10px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: #c8d6ff; animation: blink 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 100% { opacity: .25 } 50% { opacity: 1 } }
+
+/* end */
+.eyebrow { margin: 0; color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
+.h-big { font-size: 26px; font-weight: 700; }
+.kept { display: flex; align-items: center; gap: 16px; }
+.kept .pct { font-size: 64px; font-weight: 700; color: var(--gold); line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* where you stand */
+#panel { position: absolute; inset: 0; z-index: 6; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+.panel-in { width: 100%; max-width: 480px; max-height: 84%; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 26px 26px 0 0; display: flex; flex-direction: column; gap: 14px;
+  padding: 20px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+@media (min-width: 860px) { #panel { align-items: center; } .panel-in { border-radius: 26px; } }
+.icon { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--raise); }
+#fader { position: absolute; inset: 0; z-index: 7; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
+#fader.on { opacity: 1; }
+#vignette { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 1.2s ease;
+  background: radial-gradient(ellipse 75% 65% at 50% 45%, transparent 55%, rgba(0,0,0,.6) 100%); }
+body.night #vignette { opacity: 1; }
+body.desk #vignette { left: var(--L); right: var(--R); }
+.wake { pointer-events: auto; margin-top: 18px; min-width: 200px; }
+#day-dyn { display: flex; flex-direction: column; gap: 14px; }
+.day-ctrl { display: flex; gap: 10px; align-items: center; }
+.day-ctrl .seg { flex: none; }
+.day-ctrl .seg button { min-width: 48px; }
+.day-ctrl #skip { flex: 1; }
+@media (prefers-reduced-motion: reduce) { #fader { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: .7 } .track .fill, .track .sun { transition: none; } }
+</style>
+<div id="app">
+  <canvas id="scene" aria-label="A miniature apartment and town at night or in the day"></canvas>
+  <header id="hud" hidden>
+    <div class="cap"><div id="hud-month">January</div><div id="hud-sub">Month 1 of 12</div><div id="hud-track"></div></div>
+    <button id="hud-info" aria-label="Where you stand"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1.2"/><rect x="9.5" y="2" width="3.5" height="12" rx="1.2"/></svg></button>
+  </header>
+  <aside id="side" aria-label="Your situation" hidden></aside>
+  <section id="sheet" class="sheet" hidden></section>
+  <div id="overlay" hidden></div>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="fader" aria-hidden="true"></div>
+  <div id="panel" hidden></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- Night bloom (three.js 0.128 add-ons). If these fail to load, the game renders without glow. -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/GammaCorrectionShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+/* Financial Life Simulation — money engine + month draw (r03, 2026-10-23: strain from lean months; r02 month is a generator)
+ *
+ * PROPOSED parameters for CEO approval. Every number in CONFIG and EVENTS is a
+ * game parameter, not a claim about real-world frequencies or prices.
+ *
+ * Runs in Node (year-simulator) and in the browser (playable page), no deps.
+ * Money is integer cents. One month = 30 days. Only the NEXT month is ever
+ * drawn, during sleep, from the state as it exists then.
+ */
+(function (root) {
+'use strict';
+
+// ------------------------------------------------------------- CONFIG ------
+const $ = (d) => Math.round(d * 100);              // dollars -> cents
+const CONFIG = {
+  months: 12, days: 30,
+  start: { chequing: $(1800), savings: $(800), invest: $(0) },
+  pay: { monthly: $(3800), days: [15, 30] },       // semi-monthly, half each
+  bills: [                                          // fixed across every run
+    { id: 'rent',      label: 'Rent',      amt: $(1750), day: 1,  essential: true, card: false },
+    { id: 'utilities', label: 'Phone + utilities', amt: $(240), day: 10, essential: true, card: true },
+    { id: 'everyday',  label: 'Everyday spending', amt: $(450), day: 12, essential: false, card: true, food: true },
+    { id: 'food1', label: 'Food', amt: $(165), day: 7,  essential: true, card: true, food: true },
+    { id: 'food2', label: 'Food', amt: $(165), day: 14, essential: true, card: true, food: true },
+    { id: 'food3', label: 'Food', amt: $(165), day: 21, essential: true, card: true, food: true },
+    { id: 'food4', label: 'Food', amt: $(165), day: 28, essential: true, card: true, food: true },
+  ],
+  car: { running: $(340), runningDay: 20,           // insurance + gas, car usable
+         parked: $(170), transit: $(128) },         // insurance only + transit pass, car not usable
+  savingsRate: 0.0025,                              // per month (≈3.0 %/yr)
+  investRate: 0.005,                                // per month, fixed (≈6.17 %/yr)
+  sellSettleDays: 3,
+  everyday: { normal: $(450), lean: $(200) },        // player sets it each morning
+  // Strain (CEO 2026-10-23): each lean month adds 1, each normal month removes 1 (0..max).
+  // Strain makes put-off upkeep and a blow-out spend more likely. Game parameters, not real-world rates.
+  // Effect grows with strain squared: 1 → blow-out 3% / upkeep ×1.12; 3 → 27% / ×2.08; 5 → 75% / ×4.0.
+  strain: { max: 5, curve: 2, upkeepPerPoint: 0.12, upkeepEvents: ['car_repair', 'medical_bill'], blowoutPerPoint: 0.03 },
+  card: { limit: $(2500), monthlyRate: 0.0175,      // ≈21 %/yr
+          minPct: 0.03, minFloor: $(25), dueDay: 25, lateFee: $(35), freezeAfterMissed: 2 },
+  nsfFee: $(48), rentLateFee: $(50),
+  failArrearsMonths: 2,                             // essentials unpaid at 2 consecutive month-ends -> life ends
+  maxAdversePerMonth: 2,
+  suppression: [0.15, 0.15, 0.15, 0.5, 0.5, 0.5],   // multiplier for months 1..6 after the same event
+  carFamilySuppression: 0.5,                        // any car event in the previous 2 months
+};
+
+// ------------------------------------------------------------- RNG ---------
+// Seeded only for internal QA reproduction; the learner never sees or reuses it.
+function rng(seed) {
+  let a = seed >>> 0;
+  const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  r.int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+  r.pick = (arr) => arr[Math.floor(r() * arr.length)];
+  r.money = (lo, hi, step = 50) => $(lo + step * Math.floor(r() * ((hi - lo) / step + 1)));
+  return r;
+}
+
+// ------------------------------------------------------------- EVENTS ------
+// kind: 'adverse' | 'positive' | 'choice'. eligible(s, month) is checked at draw
+// time AND again on the day it would happen.
+const employed = (s) => s.job.status === 'employed';
+const carOk = (s) => s.car.status === 'usable';
+const EVENTS = [
+  { id: 'car_repair', family: 'car', kind: 'adverse', p: 0.045, label: "Your car won't start",
+    eligible: carOk,
+    make: (r) => ({ cost: r.pick([$(450), $(700), $(950), $(1300)]), dueIn: 0 }),
+    options: ['pay', 'leave'] },
+  { id: 'car_accident', family: 'car', kind: 'adverse', p: 0.012, label: 'Fender bender — insurance deductible',
+    eligible: carOk,
+    make: () => ({ cost: $(1000), dueIn: 0, premiumUp: $(25) }),
+    options: ['pay', 'leave'] },
+  { id: 'hours_cut', family: 'job', kind: 'adverse', p: 0.03, label: 'Your hours are cut for two months',
+    eligible: (s) => employed(s) && s.job.cutMonthsLeft === 0,
+    make: () => ({ months: 2, factor: 0.7 }) },
+  { id: 'layoff', family: 'job', kind: 'adverse', p: 0.008, unique: true, label: "You're laid off",
+    eligible: employed,
+    make: () => ({ eiRate: 0.55 }) },
+  { id: 'raise', family: 'job', kind: 'positive', p: 0.015, unique: true, label: 'You get a raise',
+    eligible: (s) => employed(s) && s.job.cutMonthsLeft === 0,
+    make: () => ({ pct: 0.04 }) },
+  { id: 'extra_shifts', family: 'job', kind: 'positive', p: 0.05, label: 'Extra shifts this month',
+    eligible: (s) => employed(s) && carOk(s),                 // you can only get there by car
+    make: (r) => ({ amount: r.money(250, 550) }) },
+  { id: 'tax_refund', family: 'money', kind: 'positive', p: 0.35, unique: true, label: 'Tax refund',
+    eligible: (s, m) => m >= 3 && m <= 5,                      // March–May only
+    make: (r) => ({ amount: r.money(300, 1100) }) },
+  { id: 'medical_bill', family: 'health', kind: 'adverse', p: 0.03, label: 'Dental bill not covered',
+    eligible: () => true,
+    make: (r) => ({ cost: r.money(150, 600), dueIn: 30 }),
+    options: ['pay'] },
+  { id: 'phone_broken', family: 'stuff', kind: 'choice', p: 0.02, unique: true, label: 'Your phone screen cracks',
+    eligible: () => true,
+    make: (r) => ({ cost: r.money(350, 900), dueIn: 0 }),
+    options: ['pay', 'skip'] },
+  { id: 'wedding_invite', family: 'social', kind: 'choice', p: 0.02, label: "A friend's wedding out of town",
+    eligible: () => true,
+    make: (r) => ({ cost: r.money(400, 800), dueIn: 0 }),
+    options: ['pay', 'skip'] },
+  { id: 'market_drop', family: 'invest', kind: 'adverse', p: 0.012, unique: true, label: 'The market drops',
+    eligible: (s) => s.inv.units > 0,
+    make: (r) => ({ drop: r.pick([0.2, 0.25, 0.3, 0.35]) }) },
+  { id: 'blowout', family: 'strain', kind: 'adverse', p: 0, label: 'You blow out after going without',
+    eligible: (s) => s.strain > 0, suppression: [0.5, 0.75],
+    make: (r) => ({ cost: r.money(400, 900), dueIn: 0 }),
+    options: ['pay'] },
+  { id: 'gift', family: 'money', kind: 'positive', p: 0.015, label: 'A small gift',
+    eligible: () => true,
+    make: (r) => ({ amount: r.money(100, 300) }) },
+];
+const EV = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
+
+// ------------------------------------------------------------- STATE -------
+function newLife(seed, cfg = CONFIG) {
+  const r = rng(seed);
+  const s = {
+    cfg, seed, r, month: 0, day: 0, status: 'alive', endReason: null,
+    chq: cfg.start.chequing, sav: cfg.start.savings,
+    inv: { units: 0, price: 10000 },                 // price in cents per unit (index 100.00)
+    pendingSells: [],                                // {cents, month, day}
+    card: { bal: 0, stmt: 0, stmtMin: 0, paidSinceStmt: 0, missed: 0, frozen: false, interestOn: false },
+    arrears: [],                                     // {bill, label, cents, month, essential}
+    arrearsMonthEnds: 0,
+    job: { status: 'employed', pay: cfg.pay.monthly, cutMonthsLeft: 0, cutFactor: 1, eiRate: 0, laidOffMonth: 0 },
+    car: { status: 'usable', premiumUp: 0, repairCost: 0 },
+    hist: {},                                        // eventId -> [months]
+    uniqueDone: {},
+    everyday: 'normal', strain: 0,
+    plan: null,                                      // next month's drawn events (made in sleep)
+    log: [], ledger: [],
+    totals: { income: 0, expenses: 0, fees: 0, interestPaid: 0, interestEarned: 0, investChange: 0 },
+    violations: [],
+  };
+  s.nw0 = netWorth(s);
+  return s;
+}
+
+const invValue = (s) => Math.round(s.inv.units * s.inv.price);
+function netWorth(s) {
+  const pend = s.pendingSells.reduce((a, p) => a + p.cents, 0);
+  const owed = s.arrears.reduce((a, x) => a + x.cents, 0);
+  return s.chq + s.sav + invValue(s) + pend - s.card.bal - owed;
+}
+function note(s, type, text, extra) { s.log.push({ m: s.month, d: s.day, type, text, ...extra }); }
+
+// Every flow that changes net worth goes through flow(); conservation is checked
+// against these totals at the end of every day.
+function flow(s, kind, cents) { s.totals[kind] += cents; }
+
+// ------------------------------------------------------------- MONEY OPS ---
+function canSpendFromChequing(s, c) { return s.chq >= c; }
+function cardRoom(s) { return s.card.frozen ? 0 : Math.max(0, s.cfg.card.limit - s.card.bal); }
+function maturedSellsBy(s, day) { // cash from sells that will land by `day` this month
+  return s.pendingSells.filter((p) => p.month === s.month && p.day <= day).reduce((a, p) => a + p.cents, 0);
+}
+
+const api = (s) => ({
+  transfer(from, to, cents) {                      // chequing <-> savings, instant, free
+    cents = Math.round(cents);
+    if (cents <= 0) return false;
+    const src = from === 'chequing' ? 'chq' : 'sav', dst = to === 'chequing' ? 'chq' : 'sav';
+    if (src === dst || s[src] < cents) return false;
+    s[src] -= cents; s[dst] += cents; note(s, 'transfer', `${from} → ${to}`, { cents });
+    return true;
+  },
+  buy(cents) {                                     // chequing -> investments, settles now
+    cents = Math.round(cents);
+    if (cents <= 0 || s.chq < cents) return false;
+    s.chq -= cents; s.inv.units += cents / s.inv.price; note(s, 'buy', 'Invest', { cents });
+    return true;
+  },
+  sell(cents) {                                    // investments -> chequing in N days
+    cents = Math.min(Math.round(cents), invValue(s));
+    if (cents <= 0) return false;
+    s.inv.units -= cents / s.inv.price;
+    if (s.inv.units < 1e-9) s.inv.units = 0;
+    let d = s.day + s.cfg.sellSettleDays, m = s.month;
+    if (d > s.cfg.days) { d -= s.cfg.days; m += 1; }
+    s.pendingSells.push({ cents, month: m, day: d });
+    note(s, 'sell', `Sell investments (cash day ${d})`, { cents });
+    return true;
+  },
+  payCard(cents) {
+    cents = Math.min(Math.round(cents), s.card.bal, s.chq);
+    if (cents <= 0) return false;
+    s.chq -= cents; s.card.bal -= cents; s.card.paidSinceStmt += cents;
+    note(s, 'cardpay', 'Card payment', { cents });
+    return true;
+  },
+  setEveryday(level) { if (level === 'normal' || level === 'lean') { s.everyday = level; return true; } return false; },
+  repairCar() {                                    // fix a car you left broken
+    if (s.car.status !== 'broken' || s.chq < s.car.repairCost) return false;
+    const c = s.car.repairCost;
+    s.chq -= c; flow(s, 'expenses', c); s.car.status = 'usable'; s.car.repairCost = 0;
+    note(s, 'repair', 'Car repaired', { cents: c });
+    return true;
+  },
+  state: s,
+});
+
+// Pay a due amount. route: ordered list of sources the player allows.
+// Returns cents left unpaid. Expense is accrued by the caller.
+function settle(s, cents, route, allowCard) {
+  for (const src of route) {
+    if (cents <= 0) break;
+    if (src === 'chequing') { const x = Math.min(cents, s.chq); s.chq -= x; cents -= x; }
+    else if (src === 'savings') { const x = Math.min(cents, s.sav); s.sav -= x; cents -= x; }
+    else if (src === 'card' && allowCard) { const x = Math.min(cents, cardRoom(s)); s.card.bal += x; cents -= x; }
+  }
+  return cents;
+}
+
+// ------------------------------------------------------------- THE DRAW ----
+// Called during the sleep before month `m` (1-based). Plans ONLY month m.
+function eventProbability(s, e, m) {
+  if (e.unique && s.uniqueDone[e.id]) return 0;
+  if (!e.eligible(s, m)) return 0;
+  let p = e.p;
+  const st = s.cfg.strain;
+  const sc = Math.pow(s.strain, st.curve || 1);   // a curve > 1 makes short lean spells cheap and long ones costly
+  if (e.id === 'blowout') p = st.blowoutPerPoint * sc;
+  else if (st.upkeepEvents.includes(e.id)) p *= 1 + st.upkeepPerPoint * sc;
+  const past = s.hist[e.id] || [];
+  if (past.length) {
+    const ago = m - past[past.length - 1], sup = e.suppression || s.cfg.suppression;
+    if (ago >= 1 && ago <= sup.length) p *= sup[ago - 1];
+  }
+  if (e.family === 'car') {
+    const recentCar = EVENTS.some((x) => x.family === 'car' && (s.hist[x.id] || []).some((mm) => m - mm <= 2));
+    if (recentCar) p *= s.cfg.carFamilySuppression;
+  }
+  return Math.min(1, Math.max(0, p));
+}
+
+function sleepDraw(s) {
+  const m = s.month + 1, r = s.r;
+  const hits = [];
+  for (const e of EVENTS) {
+    const p = eventProbability(s, e, m);
+    if (p > 0 && r() < p) hits.push({ id: e.id, day: r.int(2, 28), data: e.make(r) });
+  }
+  // at most N adverse events in one month (random survivors, no substitution)
+  const adverse = hits.filter((h) => EV[h.id].kind === 'adverse');
+  while (adverse.length > s.cfg.maxAdversePerMonth) {
+    const drop = adverse.splice(Math.floor(r() * adverse.length), 1)[0];
+    hits.splice(hits.indexOf(drop), 1);
+  }
+  hits.sort((a, b) => a.day - b.day);
+  s.plan = { month: m, events: hits };
+  return s.plan;
+}
+
+// ------------------------------------------------------------- THE MONTH ---
+function payAmount(s) {
+  const j = s.job;
+  if (j.status === 'employed') return Math.round(j.pay * (j.cutMonthsLeft > 0 ? j.cutFactor : 1));
+  if (j.status === 'ei') return Math.round(j.pay * j.eiRate);
+  return 0;
+}
+
+// The month is a generator so a page can pause on every day and every decision.
+// It yields requests: {type:'morning'|'day'|'shortfall'|'event'|'cardMode'} and
+// receives the answer through next(answer). runMonth() drives it with a policy.
+function* dueBillG(s, bill) {
+  // accrue the expense now (it is owed whether or not it can be paid)
+  flow(s, 'expenses', bill.cents);
+  const routeDefault = bill.routeHint && bill.routeHint.length ? bill.routeHint : ['chequing'];
+  // 'later' = the player chose to pay from cash that is still on its way (e.g. an investment sale)
+  const later = (bill.routeHint || []).includes('later');
+  let left = later ? bill.cents : settle(s, bill.cents, routeDefault, bill.card);
+  if (left > 0 && !later) {
+    // the player gets a chance to cover the gap (savings, card, sell)
+    const choice = yield { type: 'shortfall', bill: { id: bill.id, label: bill.label, cents: bill.cents, short: left, card: bill.card, essential: bill.essential, preauth: bill.preauth } };
+    const route = (choice && choice.route) || [];
+    left = settle(s, left, ['chequing', ...route], bill.card);
+  }
+  if (left > 0) {
+    if (bill.preauth) { flow(s, 'fees', s.cfg.nsfFee); s.arrears.push({ bill: 'nsf', label: 'NSF fee', cents: s.cfg.nsfFee, essential: false, month: s.month }); }
+    s.arrears.push({ bill: bill.id, label: bill.label, cents: left, essential: bill.essential, month: s.month });
+    note(s, 'unpaid', `${bill.label} unpaid`, { cents: left, id: bill.id, nsf: !!bill.preauth });
+  }
+  note(s, 'bill', bill.label, { id: bill.id, cents: bill.cents, unpaid: left });
+  return left;
+}
+
+function clearArrears(s) {   // any overdue item is paid automatically once chequing can cover it (oldest first)
+  for (const a of s.arrears) {
+    const x = Math.min(a.cents, s.chq);
+    if (x > 0) { s.chq -= x; a.cents -= x; }
+  }
+  s.arrears = s.arrears.filter((a) => a.cents > 0);
+}
+
+function* runEventG(s, h) {
+  const e = EV[h.id];
+  // re-check eligibility on the day: earlier choices this month may have removed it
+  if (!e.eligible(s, s.month) || (e.unique && s.uniqueDone[e.id])) { note(s, 'cancelled', `${e.label} (no longer possible)`, { id: e.id }); return; }
+  s.hist[e.id] = (s.hist[e.id] || []).concat(s.month);
+  if (e.unique) s.uniqueDone[e.id] = true;
+  const d = h.data;
+  note(s, 'event', e.label, { id: e.id, data: d, car: s.car.status, job: s.job.status, invUnits: s.inv.units, strain: s.strain });
+  switch (e.id) {
+    case 'hours_cut': s.job.cutMonthsLeft = d.months; s.job.cutFactor = d.factor; break;
+    case 'layoff': s.job.status = 'laid_off'; s.job.eiRate = d.eiRate; s.job.laidOffMonth = s.month; s.job.cutMonthsLeft = 0; break;
+    case 'raise': s.job.pay = Math.round(s.job.pay * (1 + d.pct)); break;
+    case 'extra_shifts': case 'tax_refund': case 'gift':
+      s.chq += d.amount; flow(s, 'income', d.amount); break;
+    case 'market_drop': {
+      const before = invValue(s);
+      s.inv.price = Math.round(s.inv.price * (1 - d.drop));
+      flow(s, 'investChange', invValue(s) - before); break;
+    }
+    default: {   // a cost the player decides about
+      const opts = e.options.slice();
+      let pick = yield { type: 'event', ev: { id: e.id, label: e.label, cost: d.cost, dueIn: d.dueIn, options: opts } };
+      if (!pick || !opts.includes(pick.option)) pick = { option: opts[0], route: ['chequing'] };
+      if (pick.option === 'skip') { note(s, 'choice', 'Skipped', { id: e.id }); break; }
+      if (pick.option === 'leave') {
+        s.car.status = 'broken'; s.car.repairCost = d.cost;
+        note(s, 'choice', 'Car left broken', { id: e.id }); break;
+      }
+      if (e.id === 'car_accident') s.car.premiumUp += d.premiumUp;
+      yield* dueBillG(s, { id: e.id, label: e.label, cents: d.cost, essential: false, card: true, preauth: false, routeHint: pick.route });
+      break;
+    }
+  }
+}
+
+function* monthG(s) {
+  if (s.status !== 'alive') return;
+  if (!s.plan || s.plan.month !== s.month + 1) sleepDraw(s);
+  s.month += 1; s.day = 0;
+  const cfg = s.cfg, m = s.month;
+  // job state that changes at month start
+  if (s.job.status === 'laid_off' && m > s.job.laidOffMonth) s.job.status = 'ei';
+  else if (s.job.status === 'ei' && m >= s.job.laidOffMonth + 3 && s.r() < 0.4) { s.job.status = 'employed'; note(s, 'event', 'You find a new job', { id: 'rehired' }); }
+
+  // morning: coffee, calendar, the player moves money
+  s.day = 1;
+  yield { type: 'morning', preview: monthPreview(s) };
+
+  const sched = [];
+  const half = Math.floor(payAmount(s) / 2);
+  for (const d of cfg.pay.days) sched.push({ day: d, order: 0, kind: 'pay', cents: half });
+  for (const b of cfg.bills) sched.push({ day: b.day, order: 2, kind: 'bill', bill: { id: b.id, label: b.label, cents: b.id === 'everyday' ? cfg.everyday[s.everyday] : b.amt, essential: b.essential, card: b.card, preauth: !b.food } });
+  sched.push({ day: cfg.car.runningDay, order: 2, kind: 'car' });
+  sched.push({ day: cfg.card.dueDay, order: 3, kind: 'carddue' });
+  for (const h of s.plan.events) sched.push({ day: h.day, order: 1, kind: 'event', h });
+  sched.sort((a, b) => a.day - b.day || a.order - b.order);
+
+  for (let day = 1; day <= cfg.days; day++) {
+    s.day = day;
+    yield { type: 'day', day };
+    // investment sales that settle today
+    for (const p of s.pendingSells.filter((q) => q.month === m && q.day === day)) { s.chq += p.cents; note(s, 'settled', 'Investment sale cash arrives', { cents: p.cents }); }
+    s.pendingSells = s.pendingSells.filter((q) => !(q.month === m && q.day === day));
+    clearArrears(s);
+    for (const it of sched.filter((x) => x.day === day)) {
+      if (s.status !== 'alive') break;
+      if (it.kind === 'pay') {
+        // pay depends on the job status on payday (a mid-month layoff stops the second half)
+        const amt = s.job.status === 'laid_off' ? 0 : it.cents;
+        if (amt) { s.chq += amt; flow(s, 'income', amt); note(s, 'pay', s.job.status === 'ei' ? 'EI payment' : 'Pay', { cents: amt }); }
+        clearArrears(s);
+      } else if (it.kind === 'bill') {
+        yield* dueBillG(s, it.bill);
+      } else if (it.kind === 'car') {
+        if (s.car.status === 'usable') yield* dueBillG(s, { id: 'car', label: 'Car insurance + gas', cents: cfg.car.running + s.car.premiumUp, essential: true, card: true, preauth: true });
+        else yield* dueBillG(s, { id: 'car', label: 'Car insurance + transit pass', cents: cfg.car.parked + cfg.car.transit + s.car.premiumUp, essential: true, card: true, preauth: true });
+      } else if (it.kind === 'carddue') {
+        yield* cardDueG(s);
+      } else if (it.kind === 'event') {
+        yield* runEventG(s, it.h);
+      }
+    }
+    checkConservation(s);
+  }
+  endOfMonth(s);
+}
+
+// Synchronous driver used by the year-simulator and the tests.
+function runMonth(s, policy) {
+  const g = monthG(s);
+  let r = g.next();
+  while (!r.done) {
+    const q = r.value; let ans;
+    if (q.type === 'morning') { if (policy.morning) policy.morning(api(s), q.preview); }
+    else if (q.type === 'shortfall') ans = policy.onShortfall ? policy.onShortfall(api(s), q.bill) : null;
+    else if (q.type === 'event') ans = policy.onEvent ? policy.onEvent(api(s), q.ev) : { option: q.ev.options[0] };
+    else if (q.type === 'cardMode') ans = (policy.cardMode && policy.cardMode(api(s))) || 'full';
+    r = g.next(ans);
+  }
+  return s;
+}
+
+function* cardDueG(s) {
+  const c = s.card, cfg = s.cfg.card;
+  if (c.stmt <= 0) return;
+  const owedOnStmt = Math.max(0, Math.min(c.bal, c.stmt - c.paidSinceStmt));
+  const minLeft = Math.max(0, Math.min(c.bal, c.stmtMin - c.paidSinceStmt));
+  const mode = (yield { type: 'cardMode' }) || 'full';
+  const want = mode === 'full' ? owedOnStmt : minLeft;
+  if (s.chq < minLeft) {   // can't make the minimum from chequing: the player may move savings in
+    const choice = yield { type: 'shortfall', bill: { id: 'card_min', label: 'Card minimum payment', cents: minLeft, short: minLeft - s.chq, card: false, essential: false, preauth: false } };
+    if (choice && choice.route && choice.route.includes('savings')) {
+      const x = Math.min(minLeft - s.chq, s.sav); s.sav -= x; s.chq += x;
+    }
+  }
+  const paid = Math.min(want, s.chq);
+  if (paid > 0) { s.chq -= paid; c.bal -= paid; c.paidSinceStmt += paid; note(s, 'cardpaid', 'Card payment', { cents: paid }); }
+  if (c.paidSinceStmt < c.stmtMin && c.bal > 0) {
+    flow(s, 'fees', cfg.lateFee); c.bal += cfg.lateFee; c.missed += 1;
+    note(s, 'late', 'Card minimum missed', { cents: cfg.lateFee });
+    if (c.missed >= cfg.freezeAfterMissed && !c.frozen) { c.frozen = true; note(s, 'frozen', 'Card frozen'); }
+  } else c.missed = 0;
+}
+
+function endOfMonth(s) {
+  const cfg = s.cfg;
+  s.day = cfg.days;
+  // interest earned and the fixed investment return
+  const si = Math.round(s.sav * cfg.savingsRate); s.sav += si; flow(s, 'interestEarned', si);
+  const before = invValue(s); s.inv.price = Math.round(s.inv.price * (1 + cfg.investRate) * 100) / 100;
+  flow(s, 'investChange', invValue(s) - before);
+  // card statement: interest if the last statement wasn't paid in full
+  const c = s.card;
+  if (c.stmt > 0 && c.paidSinceStmt < c.stmt) c.interestOn = true;
+  else if (c.stmt > 0) c.interestOn = false;
+  if (c.interestOn && c.bal > 0) { const i = Math.round(c.bal * cfg.card.monthlyRate); c.bal += i; flow(s, 'interestPaid', i); }
+  c.stmt = c.bal; c.paidSinceStmt = 0;
+  c.stmtMin = c.bal > 0 ? Math.min(c.bal, Math.max(cfg.card.minFloor, Math.round(c.bal * cfg.card.minPct))) : 0;
+  // rent late fee, essentials arrears and the end condition
+  const essentialOwed = s.arrears.filter((a) => a.essential);
+  if (essentialOwed.some((a) => a.bill === 'rent')) { flow(s, 'fees', cfg.rentLateFee); s.arrears.push({ bill: 'rentfee', label: 'Rent late fee', cents: cfg.rentLateFee, essential: false, month: s.month }); }
+  s.arrearsMonthEnds = essentialOwed.length ? s.arrearsMonthEnds + 1 : 0;
+  if (s.arrearsMonthEnds >= cfg.failArrearsMonths) {
+    s.status = 'failed';
+    s.endReason = essentialOwed.some((a) => a.bill === 'rent') ? 'rent' : 'essentials';
+    note(s, 'end', 'This life ended', { reason: s.endReason });
+  }
+  if (s.job.cutMonthsLeft > 0) s.job.cutMonthsLeft -= 1;
+  const strainWas = s.strain;
+  s.strain = s.everyday === 'lean' ? Math.min(cfg.strain.max, s.strain + 1) : Math.max(0, s.strain - 1);
+  if (s.strain !== strainWas) note(s, 'strain', s.strain > strainWas ? 'Strain up' : 'Strain down', { from: strainWas, to: s.strain });
+  checkConservation(s);
+  s.ledger.push(snapshot(s));
+  if (s.status === 'alive' && s.month >= cfg.months) s.status = 'complete';
+  if (s.status === 'alive') sleepDraw(s);           // the next month is decided only now
+}
+
+function snapshot(s) {
+  return { month: s.month, chq: s.chq, sav: s.sav, inv: invValue(s), card: s.card.bal, strain: s.strain, everyday: s.everyday,
+           owed: s.arrears.reduce((a, x) => a + x.cents, 0), nw: netWorth(s), job: s.job.status, car: s.car.status };
+}
+
+function monthPreview(s) {
+  return { month: s.month, pay: payAmount(s), bills: s.cfg.bills.map((b) => ({ label: b.label, cents: b.amt, day: b.day })),
+           cardDueMin: Math.max(0, s.card.stmtMin - s.card.paidSinceStmt), arrears: s.arrears.slice() };
+}
+
+function checkConservation(s) {
+  const t = s.totals;
+  const expect = s.nw0 + t.income + t.interestEarned + t.investChange - t.expenses - t.fees - t.interestPaid;
+  const got = netWorth(s);
+  if (Math.abs(got - expect) > 2) s.violations.push({ type: 'conservation', month: s.month, day: s.day, got, expect });
+  if (s.chq < 0 || s.sav < 0 || s.inv.units < 0 || s.card.bal < 0) s.violations.push({ type: 'negative', month: s.month, day: s.day });
+  if (s.card.bal > s.cfg.card.limit + 20000) s.violations.push({ type: 'card_over_limit', month: s.month });
+}
+
+function runLife(seed, policy, cfg = CONFIG) {
+  const s = newLife(seed, cfg);
+  sleepDraw(s);                                     // the opening night
+  while (s.status === 'alive') runMonth(s, policy);
+  return s;
+}
+
+function summary(s) {
+  const nw = netWorth(s);
+  return { status: s.status, endReason: s.endReason, month: s.month, kept: nw - s.nw0, income: s.totals.income,
+           keptPct: s.totals.income ? (nw - s.nw0) / s.totals.income : 0, nw, card: s.card.bal,
+           interestPaid: s.totals.interestPaid, fees: s.totals.fees };
+}
+
+const FLS = { CONFIG, EVENTS, EV, rng, newLife, sleepDraw, monthG, runMonth, runLife, payAmount, monthPreview, cardRoom, netWorth, invValue, summary, eventProbability, api, $ };
+if (typeof module !== 'undefined' && module.exports) module.exports = FLS; else root.FLS = FLS;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* World — the persistent 3D miniature (three.js r128, global THREE).
+ * Coordinates are written Blender-style (x right, y back, z up) and converted
+ * with P(); sizes with S(). One apartment at the origin, the town at x = TX.
+ * Every object here is CUSTOM_REQUIRED prototype geometry. */
+const World = (() => {
+  const TX = 1000;   // the town is far beyond the camera's far plane (600) from the apartment's city, so neither sees the other
+  const P = (x, y, z) => new THREE.Vector3(x, z, -y);
+  const COL = { white: 0xe9ebef, wall: 0xc9ced6, offw: 0xd7dbe2, floor: 0x1a1f28, asph: 0x232a35,
+                gold: 0xe2a93b, blue: 0x2f7bea, red: 0xd64541, glassD: 0x1b2b44, tire: 0x2a2e36 };
+  let renderer, scene, camera, clock, W = 1, H = 1, insL = 0, insR = 0;   // insets: desktop columns covering the canvas edges
+  const mats = {}, anim = [], beads = [], dyn = {};
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function M(name, opt) {
+    if (!mats[name]) mats[name] = new THREE.MeshStandardMaterial(opt);
+    return mats[name];
+  }
+  function stdMats() {
+    M('white', { color: COL.white, roughness: 0.5 });
+    M('wall', { color: COL.wall, roughness: 0.85 });
+    M('offw', { color: COL.offw, roughness: 0.6 });
+    M('floor', { color: COL.floor, roughness: 0.95 });
+    M('asph', { color: COL.asph, roughness: 0.95 });
+    M('gold', { color: COL.gold, roughness: 0.42, metalness: 0.35 });
+    M('goldGlow', { color: COL.gold, emissive: COL.gold, emissiveIntensity: 0.9, roughness: 0.4 });
+    M('blue', { color: COL.blue, roughness: 0.45 });
+    M('red', { color: COL.red, roughness: 0.45, emissive: COL.red, emissiveIntensity: 0.12 });
+    M('redGlow', { color: COL.red, emissive: COL.red, emissiveIntensity: 0.9 });
+    M('darkglass', { color: COL.glassD, roughness: 0.2 });
+    M('tire', { color: COL.tire, roughness: 0.8 });
+    M('warmwin', { color: 0xffd9a0, emissive: 0xffc977, emissiveIntensity: 1.4 });
+    M('dimwin', { color: 0x806a48, emissive: 0xffc977, emissiveIntensity: 0.55 });
+    M('headl', { color: 0xfff3d6, emissive: 0xfff1cc, emissiveIntensity: 2.2 });
+    for (const k of ['white', 'wall', 'offw', 'floor']) mats[k].dithering = true;
+    mats.glass = new THREE.MeshStandardMaterial({ color: 0xdde6f2, roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false });
+    mats.smoke = new THREE.MeshStandardMaterial({ color: 0xc9cdd3, roughness: 1, transparent: true, opacity: 0.35, depthWrite: false });
+    mats.steam = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.22, depthWrite: false });
+    mats.sky = new THREE.MeshBasicMaterial({ color: 0xffe2b8 });
+  }
+
+  // ------------------------------------------------------------ geometry --
+  function roundedBox(w, h, d, r) {   // three axes: w=x, h=y, d=z
+    r = Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3);
+    const s = new THREE.Shape(), x = -(w / 2 - r), y = -(h / 2 - r), ww = w - 2 * r, hh = h - 2 * r;
+    s.moveTo(x, y); s.lineTo(x + ww, y); s.lineTo(x + ww, y + hh); s.lineTo(x, y + hh); s.lineTo(x, y);
+    const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 4, curveSegments: 4 });
+    g.translate(0, 0, -(d - 2 * r) / 2); g.computeVertexNormals();
+    return g;
+  }
+  function add(obj, parent) { (parent || scene).add(obj); return obj; }
+  function box(sx, sy, sz, loc, mat, opt = {}) {   // blender sizes/coords
+    const g = opt.r ? roundedBox(sx, sz, sy, opt.r) : new THREE.BoxGeometry(sx, sz, sy);
+    const m = new THREE.Mesh(g, typeof mat === 'string' ? mats[mat] : mat);
+    m.position.copy(P(...loc));
+    if (opt.rx) m.rotation.x = opt.rx;
+    if (opt.rz) m.rotation.y = opt.rz;
+    m.castShadow = opt.shadow !== false; m.receiveShadow = true;
+    return add(m, opt.parent);
+  }
+  function cyl(r, h, loc, mat, opt = {}) {
+    const g = new THREE.CylinderGeometry(opt.r2 == null ? r : opt.r2, r, h, opt.seg || 28);
+    const m = new THREE.Mesh(g, typeof mat === 'string' ? mats[mat] : mat);
+    m.position.copy(P(...loc));
+    if (opt.horiz) m.rotation.z = Math.PI / 2;
+    m.castShadow = true; m.receiveShadow = true;
+    return add(m, opt.parent);
+  }
+  function sphere(r, loc, mat, opt = {}) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 16), typeof mat === 'string' ? mats[mat] : mat);
+    m.position.copy(P(...loc)); m.castShadow = opt.shadow !== false;
+    return add(m, opt.parent);
+  }
+  function group(loc) { const g = new THREE.Group(); if (loc) g.position.copy(P(...loc)); scene.add(g); return g; }
+
+  // The Praxis figure: rounded-box torso + sphere head, white, faceless, no limbs.
+  function makeFigure() {
+    const g = new THREE.Group();
+    const t = new THREE.Mesh(roundedBox(0.57, 0.95, 0.43, 0.14), mats.white);
+    t.position.y = 0.475; t.castShadow = true;
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.32, 32, 16), mats.white);
+    h.position.y = 0.95 + 0.3; h.castShadow = true;
+    g.add(t, h); g.userData.head = h; scene.add(g);
+    return g;
+  }
+
+  // ----------------------------------------------------------- apartment --
+  function apartment() {
+    // An enclosed apartment (CEO 2026-10-23: the open-top dollhouse read strangely under night light).
+    // Camera views are inside the room, looking out of two large back windows at the city.
+    const WY = 2.0, WT = 0.12, HH = 2.8, FY = -2.95, X0 = -3.1, X1 = 3.1;
+    box(6.32, 5.11, 0.16, [0, (FY + 2.16) / 2, -0.08], 'floor', { r: 0.03 });
+    const BED_WIN = [-2.75, -0.85, 0.98, 2.5], KIT_WIN = [0.15, 1.55, 0.98, 2.5];   // x0, x1, z0, z1
+    const wseg = (x0, x1, z0, z1) => box(x1 - x0, WT, z1 - z0, [(x0 + x1) / 2, WY, (z0 + z1) / 2], 'wall');
+    wseg(X0, BED_WIN[0], 0, HH); wseg(BED_WIN[1], KIT_WIN[0], 0, HH); wseg(KIT_WIN[1], X1, 0, HH);
+    for (const w of [BED_WIN, KIT_WIN]) { wseg(w[0], w[1], 0, w[2]); wseg(w[0], w[1], w[3], HH); }
+    box(WT, WY - FY + WT, HH, [X0 - WT / 2, (WY + FY) / 2, HH / 2], 'wall');                 // left
+    box(WT, WY - FY + WT, HH, [X1 + WT / 2, (WY + FY) / 2, HH / 2], 'wall');                 // right
+    box(X1 - X0 + 2 * WT, WT, HH, [0, FY - WT / 2, HH / 2], 'wall');                         // front (behind the camera)
+    box(X1 - X0 + 2 * WT, WY - FY + 2 * WT, 0.12, [0, (WY + FY) / 2, HH + 0.06], 'wall');    // ceiling
+    box(0.1, 0.95, HH, [-0.35, 1.47, HH / 2], 'wall');                                         // partition stub
+    for (const w of [BED_WIN, KIT_WIN]) {
+      const cx = (w[0] + w[1]) / 2, cz = (w[2] + w[3]) / 2, ww = w[1] - w[0], wh = w[3] - w[2];
+      box(ww, 0.02, wh, [cx, WY, cz], mats.glass, { shadow: false });
+      box(ww + 0.1, 0.22, 0.05, [cx, WY - 0.07, w[2]], 'white');                              // sill
+      box(0.04, 0.05, wh, [cx, WY - 0.01, cz], 'white');                                      // mullion
+      box(ww, 0.05, 0.04, [cx, WY - 0.01, w[2] + wh * 0.62], 'white');                        // transom
+    }
+    // a pendant over the table, unlit; it reads as a ceiling
+    cyl(0.008, 0.7, [1.5, 0.5, HH - 0.35], 'offw'); cyl(0.16, 0.14, [1.5, 0.5, HH - 0.72], 'white', { r2: 0.05 });
+    // bedroom
+    box(1.32, 2.15, 0.3, [-1.8, 0.92, 0.15], 'offw', { r: 0.04 });
+    box(1.22, 2.05, 0.18, [-1.8, 0.92, 0.39], 'white', { r: 0.06 });
+    box(1.32, 0.08, 0.95, [-1.8, 1.9, 0.475], 'offw', { r: 0.03 });
+    box(0.7, 0.36, 0.12, [-1.8, 1.65, 0.54], 'white', { r: 0.05 });
+    box(0.45, 0.4, 0.5, [-0.85, 1.65, 0.25], 'offw', { r: 0.03 });
+    cyl(0.07, 0.04, [-0.85, 1.65, 0.52], 'white');
+    cyl(0.11, 0.18, [-0.85, 1.65, 0.68], 'white', { r2: 0.08 });
+    box(0.08, 0.15, 0.012, [-0.78, 1.55, 0.506], 'blue');
+    dyn.blanketUp = box(1.26, 1.35, 0.5, [-1.8, 0.52, 0.72], 'offw', { r: 0.12 });
+    dyn.blanketFlat = box(1.26, 1.35, 0.1, [-1.8, 0.52, 0.53], 'offw', { r: 0.04 });
+    // kitchen
+    box(1.35, 0.55, 0.9, [2.35, 1.66, 0.45], 'offw', { r: 0.03 });
+    box(0.22, 0.2, 0.3, [2.75, 1.7, 1.05], 'white', { r: 0.03 });
+    box(1.3, 0.78, 0.06, [1.5, 0.5, 0.72], 'white', { r: 0.02 });
+    for (const [dx, dy] of [[-0.58, -0.32], [0.58, -0.32], [-0.58, 0.32], [0.58, 0.32]]) box(0.05, 0.05, 0.69, [1.5 + dx, 0.5 + dy, 0.345], 'offw');
+    // calendar (canvas texture, redrawn each month)
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 320;
+    dyn.calCanvas = cv; dyn.calTex = new THREE.CanvasTexture(cv);
+    if ('encoding' in dyn.calTex) dyn.calTex.encoding = THREE.sRGBEncoding;
+    const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.78), new THREE.MeshStandardMaterial({ map: dyn.calTex, roughness: 0.7 }));
+    cal.position.copy(P(2.3, 1.93, 1.62)); scene.add(cal);
+    // mug + steam
+    cyl(0.05, 0.1, [1.0, 0.78, 0.8], 'white');
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 8, 16), mats.white);
+    handle.position.copy(P(1.055, 0.78, 0.8)); scene.add(handle);
+    dyn.steam = [0, 1, 2].map((i) => sphere(0.025 - i * 0.004, [1.0 + i * 0.01, 0.78, 0.92 + i * 0.055], mats.steam, { shadow: false }));
+    // accounts on the table: chequing tray, savings jar, investment plinth
+    const TZ = 0.75;
+    box(0.3, 0.22, 0.025, [1.12, 0.38, TZ + 0.0125], 'white', { r: 0.008 });
+    dyn.cheqCoins = []; for (let i = 0; i < 12; i++) {
+      const col = Math.floor(i / 4), k = i % 4;
+      dyn.cheqCoins.push(cyl(0.05, 0.014, [1.03 + col * 0.09, 0.38, TZ + 0.032 + k * 0.0155], 'gold'));
+    }
+    cyl(0.085, 0.015, [1.5, 0.38, TZ + 0.0075], 'white');
+    const jar = cyl(0.08, 0.22, [1.5, 0.38, TZ + 0.125], mats.glass, { seg: 40 }); jar.castShadow = false;
+    cyl(0.086, 0.02, [1.5, 0.38, TZ + 0.245], 'blue');
+    dyn.savCoins = []; for (let i = 0; i < 14; i++) dyn.savCoins.push(cyl(0.05, 0.014, [1.5 + (i % 2 ? 0.012 : -0.01), 0.38, TZ + 0.022 + i * 0.0152], 'gold'));
+    box(0.27, 0.18, 0.03, [1.88, 0.38, TZ + 0.015], 'blue', { r: 0.008 });
+    dyn.invBars = [0, 1, 2].map((i) => box(0.06, 0.08, 1, [1.8 + i * 0.08, 0.38, TZ + 0.03], 'gold'));
+    // owed money: card + red blocks; overdue notice
+    dyn.debt = new THREE.Group(); scene.add(dyn.debt);
+    box(0.16, 0.1, 0.008, [1.3, 0.68, TZ + 0.004], 'white', { parent: dyn.debt });
+    box(0.16, 0.022, 0.009, [1.3, 0.70, TZ + 0.0045], 'blue', { parent: dyn.debt });
+    dyn.debtBlocks = [0, 1, 2, 3].map((i) => box(0.15, 0.15, 0.1, [1.6 + (i % 2) * 0.17, 0.68 + Math.floor(i / 2) * 0.0, TZ + 0.05 + Math.floor(i / 2) * 0.105], 'red', { parent: dyn.debt }));
+    dyn.notice = new THREE.Group(); scene.add(dyn.notice);
+    box(0.21, 0.29, 0.004, [0.98, 0.42, TZ + 0.002], 'white', { parent: dyn.notice, rz: -0.14 });
+    box(0.21, 0.05, 0.005, [0.995, 0.535, TZ + 0.0025], 'red', { parent: dyn.notice, rz: -0.14 });
+    city();
+  }
+
+  // ---------------------------------------------------------------- city --
+  // The view out the windows: the apartment is four floors up (street level z = -9).
+  // A wide road, then three rows of towers receding into haze. By day they are white;
+  // at night the walls go dark and only lit windows, street lamps and light trails show.
+  function city() {
+    let seed = 20261023; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const GZ = -9;
+    mats.cityWall = new THREE.MeshStandardMaterial({ color: 0xd7dbe2, roughness: 0.85 });
+    mats.cityGround = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 1 });
+    const glow = (r, g, b) => { const m = new THREE.MeshBasicMaterial({ toneMapped: false }); m.color.setRGB(r, g, b); return m; };
+    mats.trailHead = glow(2.4, 2.2, 1.9); mats.trailTail = glow(1.9, 1.25, 0.35); mats.lampHead = glow(2.2, 1.6, 0.8);
+    mats.winLit = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    mats.deckEdge = glow(0.42, 0.26, 0.1);   // below the bloom threshold: shapes the deck without glowing
+    mats.winDay = new THREE.MeshStandardMaterial({ color: 0x1b2b44, roughness: 0.2 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(260, 200), mats.cityGround);
+    ground.rotation.x = -Math.PI / 2; ground.position.copy(P(0, 80, GZ)); ground.receiveShadow = false; scene.add(ground);
+    // From inside, the view is level, so the old street four floors down was hidden below the sill.
+    // Low-rise roofs sit just under the window line, an elevated highway crosses at eye level,
+    // and towers rise behind it.
+    const winDay = [], winLit = [];
+    const rows = [
+      { y: 22, d: 6, h: [4.5, 9.5], w: [5, 9], lit: 0.30, x: [-50, 50] },
+      { y: 46, d: 6, h: [16, 36], w: [5, 9], lit: 0.24, x: [-80, 80] },
+      { y: 66, d: 8, h: [28, 62], w: [6, 12], lit: 0.16, x: [-110, 110] },
+    ];
+    for (const row of rows) {
+      let x = row.x[0];
+      while (x < row.x[1]) {
+        const w = row.w[0] + rnd() * (row.w[1] - row.w[0]), h = row.h[0] + rnd() * (row.h[1] - row.h[0]);
+        const cx = x + w / 2, y = row.y + (rnd() - 0.5) * 2;
+        box(w, row.d, h, [cx, y, GZ + h / 2], mats.cityWall, { shadow: false });
+        const cols = Math.max(1, Math.floor((w - 0.8) / 1.0)), flo = Math.floor((h - 1.6) / 1.3);
+        const x0 = cx - ((cols - 1) * 1.0) / 2, fy = y - row.d / 2 - 0.03;
+        for (let r = 0; r < flo; r++) for (let c = 0; c < cols; c++) {
+          const p = [x0 + c * 1.0, fy, GZ + 1.4 + r * 1.3];
+          winDay.push(p);
+          if (rnd() < row.lit) {
+            const k = rnd(), b = 0.55 + rnd() * 0.9;
+            const col = k < 0.72 ? [1.0, 0.72, 0.38] : k < 0.92 ? [0.72, 0.82, 1.0] : [0.45, 0.6, 1.0];   // warm lamps, cool light, TV blue
+            winLit.push({ p, c: col.map((v) => v * b) });
+          }
+        }
+        x += w + 0.5 + rnd() * 1.6;
+      }
+    }
+    // two elevated highway decks: the near one just below eye level, a second higher and farther
+    const decks = [{ y: 32, z: 0.6, w: 4.6 }, { y: 38, z: 4.2, w: 4.0 }];
+    dyn.lampHeads = [];
+    for (const dk of decks) {
+      box(320, dk.w, 0.4, [0, dk.y, dk.z], mats.cityWall, { shadow: false });
+      for (const sy of [-1, 1]) box(320, 0.12, 0.22, [0, dk.y + sy * (dk.w / 2 - 0.06), dk.z + 0.31], mats.cityWall, { shadow: false });   // low barriers
+      box(320, 0.05, 0.05, [0, dk.y - dk.w / 2 + 0.02, dk.z + 0.43], mats.deckEdge, { shadow: false });                                 // faint amber edge line
+      for (let x = -150; x <= 150; x += 14) box(1.0, 1.4, dk.z - GZ, [x, dk.y, (dk.z + GZ) / 2], mats.cityWall, { shadow: false });         // piers
+      for (let x = -140; x <= 140; x += 10) {                                                                                            // sodium lamps
+        cyl(0.05, 2.0, [x, dk.y + dk.w / 2 - 0.2, dk.z + 1.2], mats.cityWall);
+        dyn.lampHeads.push(sphere(0.16, [x, dk.y + dk.w / 2 - 0.5, dk.z + 2.2], mats.lampHead, { shadow: false }));
+      }
+    }
+    const wg = new THREE.PlaneGeometry(0.52, 0.72);
+    const dayMesh = new THREE.InstancedMesh(wg, mats.winDay, winDay.length);
+    const litMesh = new THREE.InstancedMesh(wg, mats.winLit, winLit.length);
+    const mtx = new THREE.Matrix4(), col = new THREE.Color();
+    winDay.forEach((p, i) => { mtx.makeTranslation(...P(...p).toArray()); dayMesh.setMatrixAt(i, mtx); });
+    winLit.forEach((o, i) => { mtx.makeTranslation(...P(...o.p).toArray()); litMesh.setMatrixAt(i, mtx); col.setRGB(...o.c); litMesh.setColorAt(i, col); });
+    scene.add(dayMesh, litMesh); dyn.winDay = dayMesh; dyn.winLit = litMesh;
+    // light trails: headlights one way (warm white), tail-light glow the other (gold); far road is fainter
+    dyn.streaks = [];
+    const lanes = [[30.6, 1, 1, 0.6], [31.5, 1, 1, 0.6], [32.5, -1, 1, 0.6], [33.4, -1, 1, 0.6], [37.2, 1, 0.7, 4.2], [38.8, -1, 0.7, 4.2]];
+    // CEO 2026-10-23: moving traffic during sleep "just isn't working". Kept in code, switched off;
+    // the highways stay as lit, still structures.
+    const TRAFFIC = false;
+    if (TRAFFIC) lanes.forEach(([ly, dir, k, dz], li) => {
+      const n = k === 1 ? 6 : 5;
+      for (let i = 0; i < n; i++) {
+        const g = new THREE.Group(); scene.add(g);
+        const ln = (5 + rnd() * 9) * k, th = k === 1 ? 0.13 : 0.15;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(ln * 0.35, th, th), dir > 0 ? mats.trailHead : mats.trailTail);
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(ln, th * 0.7, th * 0.7), mats.trailTail);
+        head.position.x = dir * ln * 0.5; tail.position.x = 0;
+        g.add(head, tail);
+        g.position.copy(P(-70 + rnd() * 140, ly, dz + 0.62));
+        g.userData = { dir, speed: (10 + rnd() * 9) * (k === 1 ? 1 : 0.8) };
+        dyn.streaks.push(g);
+      }
+    });
+    // the moon, far off and high
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 16), glow(1.3, 1.35, 1.5));
+    moon.position.copy(P(-55, 170, 70)); scene.add(moon); dyn.moon = moon;
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(600, 200), mats.sky); sky.position.copy(P(0, 190, 40)); scene.add(sky); dyn.sky = sky;
+  }
+
+  // ---------------------------------------------------------------- town --
+  function building(w, d, h, x, y, opt = {}) {
+    box(w, d, h, [TX + x, y, h / 2], 'white', { r: 0.05 });
+    box(w + 0.12, d + 0.12, 0.12, [TX + x, y, h + 0.06], 'offw', { r: 0.03 });
+    if (opt.stripe) box(w + 0.02, d + 0.02, 0.32, [TX + x, y, h - 0.55], 'blue');
+    const wins = [];
+    if (opt.windows !== false) {
+      const nr = Math.floor((h - 1.2) / 1.25), nc = Math.max(1, Math.floor(w / 0.95));
+      for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+        const lit = (opt.lit || []).some(([a, b]) => a === r && b === c);
+        wins.push(box(0.48, 0.04, 0.6, [TX + x - w / 2 + (w / nc) * (c + 0.5), y - d / 2 - 0.01, 1.2 + r * 1.25], lit ? 'warmwin' : 'darkglass', { shadow: false }));
+      }
+    }
+    return wins;
+  }
+  function car() {
+    const K = 1.7, g = new THREE.Group(); scene.add(g);
+    const B = (sx, sy, sz, dx, dy, z, m, o = {}) => box(sx * K, sy * K, sz * K, [dx * K, dy * K, z * K], m, { ...o, parent: g, r: o.r ? o.r * K : 0 });
+    B(0.86, 1.6, 0.36, 0, 0, 0.36, 'white', { r: 0.1 });
+    B(0.76, 0.86, 0.34, 0, 0.1, 0.7, 'white', { r: 0.1 });
+    B(0.66, 0.02, 0.22, 0, -0.335, 0.71, 'darkglass', { rx: -0.31 });
+    for (const sx of [-1, 1]) B(0.02, 0.66, 0.2, sx * 0.385, 0.1, 0.72, 'darkglass');
+    for (const [dx, dy] of [[-0.42, -0.5], [0.42, -0.5], [-0.42, 0.5], [0.42, 0.5]]) cyl(0.17 * K, 0.12 * K, [dx * K, dy * K, 0.17 * K], 'tire', { horiz: true, parent: g });
+    dyn.headlights = [-1, 1].map((sx) => B(0.16, 0.03, 0.07, sx * 0.27, -0.8, 0.42, 'headl'));
+    dyn.hood = B(0.8, 0.5, 0.03, 0, -0.66, 0.78, 'white', { rx: -0.96 });
+    dyn.smoke = [[0, -0.6, 0.86, 0.1], [0.07, -0.58, 1.0, 0.12], [-0.05, -0.55, 1.16, 0.13], [0.05, -0.5, 1.33, 0.15], [-0.03, -0.46, 1.52, 0.17], [0.08, -0.42, 1.74, 0.19]]
+      .map(([dx, dy, dz, r]) => sphere(r * K, [dx * K, dy * K, dz * K], mats.smoke, { parent: g, shadow: false }));
+    const tri = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.52, 3), mats.redGlow);
+    tri.position.copy(P(0.9, -2.5, 0.27)); g.add(tri); dyn.triangle = tri;
+    g.position.copy(P(TX - 0.45, -2.6, 0)); dyn.car = g;
+  }
+  function town() {
+    box(15, 19, 0.3, [TX, 0.5, -0.15], 'floor', { r: 0.05 });
+    box(1.8, 19, 0.04, [TX, 0.5, 0.02], 'asph');
+    box(15, 1.8, 0.04, [TX, 0, 0.021], 'asph');
+    for (let i = -8; i < 10; i++) if (i) box(0.08, 0.5, 0.01, [TX, i + 0.5, 0.045], 'offw', { shadow: false });
+    for (let i = -7; i < 8; i++) if (Math.abs(i) > 1) box(0.5, 0.08, 0.01, [TX + i, 0, 0.046], 'offw', { shadow: false });
+    dyn.homeWins = building(3.0, 3.0, 4.6, -3.6, -4.3, { lit: [[1, 0]] });
+    dyn.workWins = building(3.2, 3.0, 6.4, 3.8, 5.2, { stripe: true, lit: [[0, 1], [2, 2], [3, 0]] });
+    building(3.6, 2.6, 1.9, 3.9, -4.0, { windows: false });
+    box(3.0, 0.04, 0.9, [TX + 3.9, -5.32, 0.75], 'darkglass');
+    box(3.7, 0.7, 0.08, [TX + 3.9, -5.55, 1.45], 'blue', { rx: -0.24 });
+    box(0.5, 0.36, 0.26, [TX + 2.6, -6.2, 0.42], 'offw', { r: 0.02 });
+    box(0.42, 0.3, 0.03, [TX + 2.6, -6.2, 0.18], 'offw');
+    building(2.2, 2.0, 2.4, -4.2, 4.6, { windows: false });
+    box(0.5, 0.04, 0.9, [TX - 4.2, 3.58, 0.45], 'blue');
+    // clinic (blue cross) and bank (blue columns)
+    building(2.0, 1.6, 1.8, -4.6, 1.9, { windows: false });
+    box(0.5, 0.04, 0.14, [TX - 4.6, 1.08, 1.25], 'blue'); box(0.14, 0.04, 0.5, [TX - 4.6, 1.08, 1.25], 'blue');
+    building(2.4, 2.0, 2.4, 5.6, 1.9, { windows: false, stripe: true });
+    for (let i = 0; i < 4; i++) cyl(0.09, 1.5, [TX + 4.7 + i * 0.6, 0.85, 0.75], 'offw');
+    // utility pole
+    cyl(0.06, 3.4, [TX - 6.2, -2.4, 1.7], 'offw'); box(0.9, 0.06, 0.06, [TX - 6.2, -2.4, 3.2], 'offw');
+    for (const [x, y] of [[-1.6, -7.5], [1.6, 2.7], [-6.5, 7.6], [6.3, 8.5], [-6.2, -0.9], [6.0, -7.8]]) {
+      cyl(0.06, 0.6, [TX + x, y, 0.3], 'offw'); sphere(0.45, [TX + x, y, 0.95], 'white');
+    }
+    car();
+  }
+  // where money comes from and goes to in town
+  const SPOT = {
+    home: [TX - 3.6, -4.3, 4.9], work: [TX + 3.8, 5.2, 6.7], landlord: [TX - 4.2, 4.6, 2.6], grocery: [TX + 3.9, -4.0, 2.1],
+    clinic: [TX - 4.6, 1.9, 2.0], bank: [TX + 5.6, 1.9, 2.6], car: [TX - 0.45, -2.6, 1.6], pole: [TX - 6.2, -2.4, 3.3], sky: [TX - 3.0, -4.6, 13],
+  };
+
+  // ---------------------------------------------------------- lighting --
+  const rigs = {};
+  function lights() {
+    const mk = (type, color, intensity, pos, target, shadow) => {
+      const l = type === 'dir' ? new THREE.DirectionalLight(color, intensity) : new THREE.PointLight(color, intensity, 12, 2);
+      l.position.copy(P(...pos));
+      if (target) { l.target.position.copy(P(...target)); scene.add(l.target); }
+      if (shadow) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0008; l.shadow.normalBias = 0.02;
+        const c = l.shadow.camera; c.left = -9; c.right = 9; c.top = 9; c.bottom = -9; c.near = 1; c.far = 60; }
+      l.userData.base = intensity; scene.add(l); return l;
+    };
+    rigs.night = [
+      mk('dir', 0x9fb8ff, 0.7, [-3.4, 8.5, 4.0], [-1.8, 0.4, 0.4], true),    // moonlight through the bedroom window
+      mk('dir', 0x6f86c0, 0.14, [0, 20, 1.8], [0, -2.9, 1.2], false),          // city glow from the window side (lights faces turned to the glass)
+      new THREE.HemisphereLight(0x4a5f8f, 0x020305, 0.07),
+      mk('point', 0xffa860, 0.08, [-1.6, 3.4, 0.9]),                        // faint warm city spill (point lights ignore walls, keep it low)
+      mk('point', 0x2f7bea, 0.22, [-0.82, 1.5, 0.75]),                      // the phone on the nightstand
+    ];
+    rigs.night[0].shadow.mapSize.set(2048, 2048);
+    rigs.night[4].distance = 1.6;
+    rigs.morning = [
+      mk('dir', 0xffd9a6, 1.35, [0.8, 5.5, 4.2], [1.4, 0.5, 0.6], true),
+      new THREE.HemisphereLight(0xfff4e8, 0x1a1f28, 0.75),
+      mk('point', 0xffffff, 0.55, [1.2, -2.4, 2.2]),
+    ];
+    rigs.day = [
+      mk('dir', 0xfff2de, 1.25, [TX - 14, -18, 26], [TX, 0, 0], true),
+      new THREE.HemisphereLight(0xdde7ff, 0x14171d, 0.7),
+    ];
+    rigs.day[0].shadow.camera.left = -14; rigs.day[0].shadow.camera.right = 14; rigs.day[0].shadow.camera.top = 14; rigs.day[0].shadow.camera.bottom = -14; rigs.day[0].shadow.camera.far = 80;
+    for (const k in rigs) for (const l of rigs[k]) { if (!l.parent) scene.add(l); l.userData.base = l.userData.base || l.intensity; l.intensity = 0; }
+  }
+  let rigNow = null, rigMix = 1, rigFrom = null;
+  function setRig(name) { if (rigNow === name) return; rigFrom = rigNow; rigNow = name; rigMix = reduce ? 1 : 0; }
+
+  // ------------------------------------------------------------ cameras --
+  const VIEWS = {
+    // inside the bedroom, from the foot of the bed toward the window (the sleep push ends here)
+    night:   { pos: [-0.75, -1.95, 1.7], look: [-1.95, 2.4, 1.45], fov: 64, rig: 'night' },
+    // wide, from the kitchen corner across the dark room to the windows
+    sleep:   { pos: [2.75, -2.7, 2.35], look: [-1.2, 2.2, 1.25], fov: 68, rig: 'night' },
+    morning: { pos: [1.5, -2.35, 2.55], look: [1.62, 0.9, 0.8], fov: 54, rig: 'morning' },
+    // desktop shows a wider slice: from the front-left corner so the table, window and calendar fill it, not the side wall
+    morning_wide: { pos: [-0.9, -2.7, 2.3], look: [1.55, 0.9, 0.95], fov: 50, rig: 'morning' },
+    town:    { pos: [TX - 9.0, -21.5, 16.5], look: [TX, 0.2, 1.4], fov: 52, rig: 'day' },
+    car:     { pos: [TX + 1.0, -10.4, 2.2], look: [TX - 0.1, -2.6, 1.1], fov: 56, rig: 'day' },
+    work:    { pos: [TX + 10.0, -3.0, 5.5], look: [TX + 3.8, 5.2, 3.2], fov: 50, rig: 'day' },
+    home:    { pos: [TX - 3.2, -13.5, 3.4], look: [TX - 3.6, -4.3, 2.4], fov: 52, rig: 'day' },
+    landlord:{ pos: [TX + 4.0, 0.7, 3.4], look: [TX - 4.2, 4.4, 1.2], fov: 44, rig: 'day' },
+    clinic:  { pos: [TX - 4.2, -5.0, 3.0], look: [TX - 4.6, 1.9, 1.0], fov: 50, rig: 'day' },
+    bank:    { pos: [TX - 1.8, -6.6, 3.0], look: [TX + 5.6, 1.9, 1.3], fov: 50, rig: 'day' },
+    grocery: { pos: [TX + 3.4, -12.5, 3.0], look: [TX + 3.9, -4.0, 1.0], fov: 50, rig: 'day' },
+  };
+  const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 60, fromPos: new THREE.Vector3(), fromLook: new THREE.Vector3(), fromFov: 60,
+                toPos: new THREE.Vector3(), toLook: new THREE.Vector3(), toFov: 60, t: 1, dur: 1.4, shift: 0, toShift: 0, fromShift: 0 };
+  let viewName = null;
+  function view(name, opt = {}) {
+    const v = (insL + insR > 0 && VIEWS[name + '_wide']) || VIEWS[name]; if (!v) return;
+    viewName = name;
+    cam.fromPos.copy(cam.pos); cam.fromLook.copy(cam.look); cam.fromFov = cam.fov; cam.fromShift = cam.shift;
+    cam.toPos.copy(P(...v.pos)); cam.toLook.copy(P(...v.look)); cam.toFov = v.fov; cam.toShift = opt.shift || 0;
+    cam.t = opt.cut || reduce ? 1 : 0; cam.dur = opt.dur || 1.5;
+    if (cam.t === 1) { cam.pos.copy(cam.toPos); cam.look.copy(cam.toLook); cam.fov = cam.toFov; cam.shift = cam.toShift; }
+    setRig(v.rig);
+  }
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  // ------------------------------------------------------------ figure --
+  let fig;
+  function placeFigure(where) {
+    fig.visible = true; fig.rotation.set(0, 0, 0);
+    fig.userData.head.position.z = 0;
+    if (where === 'bed') { fig.rotation.x = -Math.PI / 2; fig.position.copy(P(-1.8, 0.445, 0.695)); fig.userData.head.position.z = 0.165; }
+    else if (where === 'table') fig.position.copy(P(1.18, 1.18, 0));
+    else if (where === 'town') { fig.position.copy(P(TX - 2.6, -6.5, 0)); fig.rotation.y = 0.35; }
+    else if (where === 'car') { fig.position.copy(P(TX + 1.35, -2.1, 0)); fig.rotation.y = -0.35; }
+    else if (where === 'work') { fig.position.copy(P(TX + 2.4, 3.2, 0)); fig.rotation.y = 0.5; }
+    dyn.blanketUp.visible = where === 'bed'; dyn.blanketFlat.visible = where !== 'bed';
+  }
+
+  // ------------------------------------------------------------- state --
+  const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+  function drawCalendar(mIdx, crossed) {
+    const c = dyn.calCanvas.getContext('2d');
+    c.fillStyle = '#eef0f3'; c.fillRect(0, 0, 256, 320);
+    c.fillStyle = '#2f7bea'; c.fillRect(0, 0, 256, 64);
+    c.fillStyle = '#ffffff'; c.font = '600 26px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(MONTHS[mIdx] || '', 128, 34);
+    for (let r = 0; r < 5; r++) for (let k = 0; k < 7; k++) {
+      const n = r * 7 + k; if (n >= 30) continue;
+      const x = 14 + k * 33.5, y = 78 + r * 47;
+      c.fillStyle = '#d7dbe2'; c.fillRect(x, y, 29, 41);
+      if (n < crossed) { c.strokeStyle = '#8a92a0'; c.lineWidth = 3; c.beginPath(); c.moveTo(x + 5, y + 6); c.lineTo(x + 24, y + 35); c.moveTo(x + 24, y + 6); c.lineTo(x + 5, y + 35); c.stroke(); }
+      if (n === crossed) { c.strokeStyle = '#e2a93b'; c.lineWidth = 4; c.strokeRect(x - 2, y - 2, 33, 45); }
+    }
+    dyn.calTex.needsUpdate = true;
+  }
+  function sync(s, opt = {}) {
+    const chq = Math.max(0, s.chq), sav = Math.max(0, s.sav), inv = FLS.invValue(s);
+    const nC = Math.min(12, Math.round(chq / 25000));
+    dyn.cheqCoins.forEach((m, i) => (m.visible = i < nC));
+    const nS = Math.min(14, Math.round(sav / 40000));
+    dyn.savCoins.forEach((m, i) => (m.visible = i < nS));
+    const tot = Math.min(0.32, inv / 2000000 * 0.32);
+    dyn.invBars.forEach((m, i) => {
+      const h = tot * [0.55, 0.78, 1][i];
+      m.visible = h > 0.004; m.scale.y = Math.max(0.001, h);
+      m.position.y = 0.75 + 0.03 + h / 2;
+    });
+    const nD = s.card.bal > 0 ? Math.min(4, Math.ceil(s.card.bal / 70000)) : 0;
+    dyn.debt.visible = nD > 0; dyn.debtBlocks.forEach((m, i) => (m.visible = i < nD));
+    dyn.notice.visible = s.arrears.some((a) => a.essential);
+    // must be a real boolean: three.js only hides an object when visible === false (undefined renders)
+    const broken = s.car.status === 'broken' || !!opt.carSmoking;
+    dyn.hood.visible = broken; dyn.smoke.forEach((m) => (m.visible = broken)); dyn.triangle.visible = broken;
+    dyn.headlights.forEach((m) => (m.material = broken ? mats.white : mats.headl));
+    const working = s.job.status === 'employed';
+    dyn.workWins.forEach((m, i) => (m.material = working && i % 3 === 1 ? mats.warmwin : mats.darkglass));
+    const mIdx = Math.max(0, (opt.month || s.month || 1) - 1);
+    drawCalendar(mIdx, opt.crossed || 0);
+  }
+  let nightOn = false;
+  const FOG = new THREE.FogExp2(0x03050a, 0.013);
+  function setNight(on) {
+    nightOn = !!on;
+    dyn.streaks.forEach((g) => (g.visible = nightOn));
+    dyn.sky.visible = !nightOn; dyn.moon.visible = nightOn;
+    dyn.steam.forEach((m) => (m.visible = !nightOn));
+    dyn.winLit.visible = nightOn; dyn.winDay.visible = !nightOn;
+    mats.cityWall.color.set(nightOn ? 0x0b0e15 : 0xd7dbe2);
+    mats.cityGround.color.set(nightOn ? 0x050608 : 0x2a2f38);
+    mats.asph.color.set(nightOn ? 0x0d1016 : COL.asph);
+    mats.lampHead.color.setRGB(...(nightOn ? [2.2, 1.6, 0.8] : [0.9, 0.9, 0.88]));
+    mats.deckEdge.color.setRGB(...(nightOn ? [0.42, 0.26, 0.1] : [0.75, 0.77, 0.8]));
+    scene.fog = nightOn ? FOG : null;
+    renderer.toneMappingExposure = nightOn ? 0.95 : 1.05;
+    document.body.classList.toggle('night', nightOn);
+  }
+
+  // ------------------------------------------------------------- money flows --
+  // Gold beads arc from one place to another; red beads for fees and interest.
+  function flow(from, to, opt = {}) {
+    const a = P(...(SPOT[from] || from)), b = P(...(SPOT[to] || to));
+    const n = opt.n || 10, peak = opt.peak || Math.max(2.2, a.distanceTo(b) * 0.35), dur = reduce ? 0.25 : (opt.dur || 1.1);
+    const mat = opt.red ? mats.redGlow : mats.goldGlow, r = opt.r || 0.09;
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
+      m.visible = false; scene.add(m);
+      beads.push({ m, a, b, peak, t: -i * (0.5 / n), dur });
+    }
+  }
+
+  // ------------------------------------------------------------- loop --
+  let composer = null, bloom = null;
+  function makeComposer() {
+    if (!THREE.EffectComposer || !THREE.UnrealBloomPass || !THREE.GammaCorrectionShader) return null;   // add-ons didn't load: no bloom
+    try {
+      const pr = renderer.getPixelRatio(), gl2 = renderer.capabilities.isWebGL2, ext = renderer.extensions;
+      // 8-bit targets crush the dark night room into coloured bands; use half-float where it can be rendered to
+      const half = gl2 && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'));
+      const opts = { format: THREE.RGBAFormat, type: half ? THREE.HalfFloatType : THREE.UnsignedByteType };
+      const w = Math.max(1, W * pr), h = Math.max(1, H * pr);
+      const rt = gl2 && THREE.WebGLMultisampleRenderTarget ? new THREE.WebGLMultisampleRenderTarget(w, h, opts) : new THREE.WebGLRenderTarget(w, h, opts);
+      dyn.rtType = half ? 'half-float' : '8-bit';
+      const c = new THREE.EffectComposer(renderer, rt);
+      c.addPass(new THREE.RenderPass(scene, camera));
+      bloom = new THREE.UnrealBloomPass(new THREE.Vector2(W, H), 1.05, 0.6, 0.72);   // strength, radius, threshold
+      c.addPass(bloom);
+      c.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
+      return c;
+    } catch (e) { console.warn('bloom off:', e); return null; }
+  }
+  function resize() {
+    const el = renderer.domElement.parentElement;
+    W = el.clientWidth; H = el.clientHeight;
+    renderer.setSize(W, H, false);
+    if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(W, H); }
+    camera.aspect = W / H;
+    camera.updateProjectionMatrix();
+  }
+  function frame() {
+    const raw = clock.getDelta(), dt = Math.min(0.05, raw), dtr = Math.min(0.25, raw), t = clock.elapsedTime;   // camera + light fades use real time so slow devices don't crawl
+    // camera tween
+    if (cam.t < 1) {
+      cam.t = Math.min(1, cam.t + dtr / cam.dur); const k = ease(cam.t);
+      cam.pos.lerpVectors(cam.fromPos, cam.toPos, k); cam.look.lerpVectors(cam.fromLook, cam.toLook, k);
+      cam.fov = cam.fromFov + (cam.toFov - cam.fromFov) * k; cam.shift = cam.fromShift + (cam.toShift - cam.fromShift) * k;
+    }
+    camera.position.copy(cam.pos); camera.lookAt(cam.look);
+    if (!reduce) camera.position.x += Math.sin(t * 0.25) * 0.02;
+    camera.fov = cam.fov;
+    // keep the subject clear of the UI: on phones lift it above the sheet, on wide screens slide it left of the panel
+    // phone: lift the subject above the bottom sheet; desktop: centre it between the two columns
+    if (insL || insR) camera.setViewOffset(W, H, (insR - insL) / 2, 0, W, H);
+    else camera.setViewOffset(W, H, 0, H * cam.shift, W, H);
+    camera.updateProjectionMatrix();
+    // light rig crossfade
+    if (rigMix < 1) rigMix = Math.min(1, rigMix + dtr / 1.2);
+    for (const k in rigs) for (const l of rigs[k]) {
+      const w = k === rigNow ? rigMix : k === rigFrom ? 1 - rigMix : 0;
+      l.intensity = l.userData.base * w;
+    }
+    // ambient life
+    if (!reduce) {
+      if (nightOn) dyn.streaks.forEach((g) => { g.position.x += g.userData.dir * dt * g.userData.speed; if (g.position.x > 75) g.position.x = -75; if (g.position.x < -75) g.position.x = 75; });
+      dyn.smoke.forEach((m, i) => { m.position.y = (0.86 + i * 0.17) * 1.7 + Math.sin(t * 1.4 + i) * 0.05; });
+      dyn.steam.forEach((m, i) => { m.position.y = 0.92 + i * 0.055 + ((t * 0.08 + i * 0.03) % 0.08); });
+      dyn.triangle.rotation.y += dt * 0.6;
+    }
+    // beads
+    for (let i = beads.length - 1; i >= 0; i--) {
+      const b = beads[i]; b.t += dtr / b.dur;
+      if (b.t < 0) continue;
+      if (b.t >= 1) { scene.remove(b.m); b.m.geometry.dispose(); beads.splice(i, 1); continue; }
+      b.m.visible = true;
+      const p = new THREE.Vector3().lerpVectors(b.a, b.b, b.t); p.y += b.peak * 4 * b.t * (1 - b.t);
+      b.m.position.copy(p);
+    }
+    if (nightOn && composer) composer.render(); else renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+
+  function init(canvas) {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    renderer.setClearColor(0x000000, 1);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(60, 1, 0.05, 600);
+    clock = new THREE.Clock();
+    stdMats(); apartment(); town(); lights();
+    fig = makeFigure();
+    resize();
+    composer = makeComposer();
+    placeFigure('bed'); setNight(true);
+    view('night', { cut: true });
+    addEventListener('resize', resize);
+    requestAnimationFrame(frame);
+  }
+
+  function settle() { cam.t = 1; cam.pos.copy(cam.toPos); cam.look.copy(cam.toLook); cam.fov = cam.toFov; cam.shift = cam.toShift; rigMix = 1; }
+  function setInsets(l, r) { insL = l; insR = r; }
+  const hasBloom = () => !!composer;
+  const renderInfo = () => ({ bloom: !!composer, target: dyn.rtType || 'none' });
+  return { init, view, placeFigure, sync, flow, setNight, settle, setInsets, hasBloom, renderInfo, VIEWS, SPOT, isSide: () => insL + insR > 0,
+           get viewName() { return viewName; } };
+})();
+
+</script>
+<script>
+/* Game — drives the engine's month generator through the world and the UI. */
+(() => {
+  const $ = FLS.$;
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const el = (id) => document.getElementById(id);
+  const sheet = el('sheet'), hud = el('hud'), overlay = el('overlay'), panel = el('panel');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Pauses are game time, not decoration, so reduced motion does not shorten them.
+  let speed = 1;
+  try { speed = +localStorage.getItem('fls-speed') === 2 ? 2 : 1; } catch (e) {}
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms / speed));
+  const hold = (ms) => new Promise((r) => setTimeout(r, ms));          // fixed, ignores speed
+  const fader = document.getElementById('fader');
+  const fade = (on) => { fader.classList.toggle('on', on); return hold(reduce ? 0 : on ? 1300 : 0); };
+  const money = (c, sign, exact) => {
+    const whole = Math.abs(c) % 100 === 0;
+    const v = exact && !whole ? (Math.abs(c) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                              : Math.round(Math.abs(c) / 100).toLocaleString('en-CA');
+    const s = c < 0 ? '−' : sign && c > 0 ? '+' : '';
+    return `${s}$${v}`;
+  };
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+
+  // measurement hooks (no network: kept on the page for a later analytics pass)
+  window.__praxisEvents = [];
+  const track = (name, data) => window.__praxisEvents.push({ t: Date.now(), name, ...data });
+
+  let S = null, A = null, skipping = false, logIdx = 0, cardPref = 'full';
+
+  // ------------------------------------------------------------ layout ----
+  // One decision drives the CSS (body.desk) and the 3D camera (World insets).
+  // Phone and narrow windows: scene + bottom sheet. Desktop: situation column | scene | action column.
+  const app = el('app'), side = el('side');
+  let desk = false;
+  function layout() {
+    const W = app.clientWidth, H = app.clientHeight;
+    desk = W >= 900 && W / H >= 1.1;
+    document.body.classList.toggle('desk', desk);
+    if (desk) {
+      const L = Math.round(Math.min(340, Math.max(260, W * 0.21))), Rw = Math.round(Math.min(440, Math.max(350, W * 0.28)));
+      app.style.setProperty('--L', L + 'px'); app.style.setProperty('--R', Rw + 'px');
+      World.setInsets(L, Rw);
+    } else World.setInsets(0, 0);
+    side.hidden = !desk;
+    if (desk) panel.hidden = true;
+    renderSide();
+  }
+  addEventListener('resize', layout);
+
+  const STRAIN_WORD = ['None', 'Low', 'Building', 'High', 'Very high', 'Breaking point'];
+  const strainOdds = (n) => { const st = S.cfg.strain, sc = Math.pow(n, st.curve || 1); return { blow: Math.round(Math.min(1, st.blowoutPerPoint * sc) * 100), up: 1 + st.upkeepPerPoint * sc }; };
+  const times = (x) => `${x.toFixed(1).replace(/\.0$/, '')}×`;
+  function strainMeter(compact) {
+    const n = S.strain, max = S.cfg.strain.max, o = strainOdds(n);
+    const desc = n === 0 ? 'Lean months build strain. Strain makes a blow-out spend and car and dental problems more likely.'
+      : `Right now: a ${o.blow}% chance of a blow-out each month, and car and dental problems ${times(o.up)} as likely. Normal months ease it.`;
+    return `<div class="strain lvl${n}${compact ? ' compact' : ''}">
+      <div class="strain-top"><span class="lab">Strain</span><span class="word">${STRAIN_WORD[n]}</span></div>
+      <div class="spips" role="img" aria-label="Strain ${n} of ${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>
+      ${compact ? '' : `<p class="hint">${desc}</p>`}</div>`;
+  }
+  function renderSide() {
+    if (!desk || !S) return;
+    const m = Math.max(1, S.month || 1);
+    const inv = FLS.invValue(S), pend = S.pendingSells.reduce((a, p) => a + p.cents, 0);
+    const owed = S.arrears.reduce((a, x) => a + x.cents, 0);
+    const j = { employed: S.job.cutMonthsLeft > 0 ? 'Hours cut' : 'Employed', laid_off: 'Laid off', ei: 'On EI' }[S.job.status];
+    const rows = storyRows().slice(-7).reverse();
+    const row = (l, v, c = '', sub = '') => `<li><span class="l">${l}${sub ? `<small>${sub}</small>` : ''}</span><span class="v ${c}">${v}</span></li>`;
+    side.innerHTML = `<div class="side-in">
+      <div class="mo"><div class="m">${MONTHS[m - 1]}</div><div class="sub">Month ${m} of 12</div>
+        <div class="trk">${Array.from({ length: 12 }, (_, i) => `<i class="${i < m - 1 ? 'past' : i === m - 1 ? 'now' : ''}"></i>`).join('')}</div></div>
+      <section><h3>Your money</h3><ul class="ledger">
+        ${row('Chequing', money(S.chq), 'gold')}
+        ${row('Savings', money(S.sav), 'gold')}
+        ${row('Investments', money(inv), 'blue', pend ? `${money(pend)} on its way to chequing` : '')}
+        ${row('Card', money(S.card.bal, false, true), S.card.bal > 0 ? 'red' : 'muted', S.card.frozen ? 'Frozen' : S.card.bal > 0 && S.card.interestOn ? 'Charging interest' : `Limit ${money(S.cfg.card.limit)}`)}
+        ${owed ? row('Overdue', money(owed, false, true), 'red', S.arrears.map((a) => a.label).join(', ')) : ''}
+      </ul></section>
+      <section><h3>Your life</h3><ul class="ledger">
+        ${row('Pay this month', money(FLS.payAmount(S)), '', j)}
+        ${row('Car', S.car.status === 'usable' ? 'Runs' : 'Broken', S.car.status === 'usable' ? '' : 'red', S.car.status === 'usable' ? '' : `Repair ${money(S.car.repairCost)} · on transit`)}
+        ${row('Everyday spending', S.everyday === 'lean' ? 'Lean' : 'Normal', '', money(S.cfg.everyday[S.everyday]) + ' a month')}
+      </ul></section>
+      <section>${strainMeter(false)}</section>
+      <section><h3>So far</h3><ul class="story">${rows.length ? rows.map(([mm, t, a, c]) => `<li><span class="d">${mm}</span><span>${esc(t)}</span><span class="${c}">${a}</span></li>`).join('') : '<li><span></span><span class="hint">Nothing unusual yet.</span><span></span></li>'}</ul></section>
+    </div>`;
+  }
+
+  // --------------------------------------------------------------- HUD ----
+  function renderHud(show = true) {
+    hud.hidden = !show; if (!show || !S) return;
+    const m = Math.max(1, S.month);
+    el('hud-month').textContent = MONTHS[m - 1];
+    el('hud-sub').textContent = `Month ${m} of 12`;
+    el('hud-track').innerHTML = Array.from({ length: 12 }, (_, i) => `<i class="${i < m - 1 ? 'past' : i === m - 1 ? 'now' : ''}"></i>`).join('');
+  }
+  function balances(compact) {
+    if (desk) return '';
+    const inv = FLS.invValue(S) + S.pendingSells.reduce((a, p) => a + p.cents, 0);
+    const owed = S.arrears.reduce((a, x) => a + x.cents, 0);
+    const cells = [
+      ['Chequing', money(S.chq), 'gold'],
+      ['Savings', money(S.sav), 'gold'],
+      ['Investments', money(inv), 'blue'],
+    ];
+    if (S.card.bal > 0 || owed > 0) cells.push(['Owed', money(S.card.bal + owed, false, true), 'red']);
+    return `<div class="accts${compact ? ' compact' : ''}" style="--n:${cells.length}">${cells.map(([l, v, c]) =>
+      `<div class="acct"><span class="lab">${l}</span><span class="val ${c}">${v}</span></div>`).join('')}</div>`;
+  }
+  function open(html, cls = '') { sheet.className = 'sheet ' + cls; sheet.innerHTML = html; sheet.hidden = false; sheet.scrollTop = 0; renderSide(); }
+  function close() { sheet.hidden = true; }
+
+  // -------------------------------------------------------- the month ----
+  function schedulePreview() {
+    const c = S.cfg, pay = FLS.payAmount(S), half = Math.floor(pay / 2);
+    const rows = [];
+    for (const b of c.bills) if (!b.id.startsWith('food')) rows.push({ day: b.day, label: b.label, cents: -(b.id === 'everyday' ? c.everyday[S.everyday] : b.amt) });
+    rows.push({ day: 7, label: 'Food (weekly)', cents: -c.bills.filter((b) => b.food && b.id.startsWith('food')).reduce((a, b) => a + b.amt, 0), food: true });
+    rows.push({ day: c.car.runningDay, label: S.car.status === 'usable' ? 'Car insurance + gas' : 'Insurance + transit pass', cents: -((S.car.status === 'usable' ? c.car.running : c.car.parked + c.car.transit) + S.car.premiumUp) });
+    if (S.card.stmt > 0) {
+      const full = Math.max(0, S.card.stmt - S.card.paidSinceStmt), min = Math.max(0, S.card.stmtMin - S.card.paidSinceStmt);
+      const v = cardPref === 'full' ? full : min;
+      if (v > 0) rows.push({ day: c.card.dueDay, label: cardPref === 'full' ? 'Card, in full' : 'Card, minimum', cents: -v });
+    }
+    for (const d of c.pay.days) if (half) rows.push({ day: d, label: S.job.status === 'ei' ? 'EI' : 'Pay', cents: half, pay: true });
+    for (const p of S.pendingSells) if (p.month === S.month) rows.push({ day: p.day, label: 'Investment sale arrives', cents: p.cents, pay: true });
+    rows.sort((a, b) => a.day - b.day || (b.pay ? 1 : 0) - (a.pay ? 1 : 0));
+    // project chequing through the month (known items only; no surprises)
+    let bal = S.chq - S.arrears.reduce((a, x) => a + x.cents, 0), low = bal, lowDay = 1;
+    const days = {};
+    for (const b of c.bills) days[b.day] = (days[b.day] || 0) - (b.id === 'everyday' ? c.everyday[S.everyday] : b.amt);
+    for (const r of rows) if (!r.food && !c.bills.some((b) => b.day === r.day && b.label === r.label)) days[r.day] = (days[r.day] || 0) + r.cents;
+    let firstShort = 0;
+    for (let d = 1; d <= 30; d++) { bal += days[d] || 0; if (bal < low) { low = bal; lowDay = d; } if (bal < 0 && !firstShort) firstShort = d; }
+    return { rows, low, lowDay, firstShort };
+  }
+
+  const MOVES = {
+    'chq-sav': { from: 'Chequing', to: 'Savings', max: () => S.chq, run: (v) => A.transfer('chequing', 'savings', v) },
+    'sav-chq': { from: 'Savings', to: 'Chequing', max: () => S.sav, run: (v) => A.transfer('savings', 'chequing', v) },
+    'chq-inv': { from: 'Chequing', to: 'Investments', max: () => S.chq, run: (v) => A.buy(v) },
+    'inv-chq': { from: 'Investments', to: 'Chequing', max: () => FLS.invValue(S), run: (v) => A.sell(v), note: 'Cash arrives in 3 days' },
+    'chq-card': { from: 'Chequing', to: 'Card', max: () => Math.min(S.chq, S.card.bal), run: (v) => A.payCard(v) },
+  };
+  let move = 'chq-sav', amount = 0;
+
+  function leanNote() {
+    const n = S.strain, save = S.cfg.everyday.normal - S.cfg.everyday.lean;
+    if (S.everyday === 'lean') {
+      const k = Math.min(S.cfg.strain.max, n + 1), o = strainOdds(k);
+      return `Lean saves ${money(save)} this month. Strain rises to ${STRAIN_WORD[k].toLowerCase()}: next month a ${o.blow}% chance of a blow-out spend, and car and dental problems ${times(o.up)} as likely.`;
+    }
+    if (n > 0) return `Normal spending lets strain ease to ${STRAIN_WORD[n - 1].toLowerCase()} next month.`;
+    return `Lean saves ${money(save)} a month, but every lean month builds strain.`;
+  }
+  function morningScreen() {
+    return new Promise((resolve) => {
+      World.placeFigure('table'); World.setNight(false); World.sync(S, { crossed: 0 });
+      World.view('morning', { shift: World.isSide() ? 0 : 0.3, cut: true });
+      renderHud(true);
+      fade(false);
+      track('morning', { month: S.month });
+      const draw = () => {
+        const pv = schedulePreview();
+        const mv = MOVES[move], max = Math.max(0, mv.max());
+        amount = Math.min(amount, max);
+        const short = pv.low < 0;
+        const moves = Object.entries(MOVES).filter(([k]) => k !== 'chq-card' || S.card.bal > 0);
+        open(`
+          <div class="sheet-head"><h2>Morning</h2><span class="date">${MONTHS[S.month - 1]} 1</span></div>
+          ${balances()}
+          <section class="block">
+            <h3>Move money</h3>
+            <div class="seg wrap" role="group" aria-label="Where to move money">
+              ${moves.map(([k, v]) => `<button id="mv-${k}" class="${k === move ? 'on' : ''}" data-move="${k}">${v.from} → ${v.to}</button>`).join('')}
+            </div>
+            <div class="amount">
+              <input id="amt" type="range" min="0" max="${max}" step="1" value="${amount}" aria-label="Amount" ${max <= 0 ? 'disabled' : ''}>
+              <output id="amt-out">${money(amount, false, true)}</output>
+              <button id="amt-max" class="btn small ghost" ${max <= 0 ? 'disabled' : ''}>Max</button>
+              <button id="go" class="btn small" ${amount <= 0 ? 'disabled' : ''}>Move</button>
+            </div>
+            <p class="hint">${mv.note || `Up to ${money(max, false, true)}`}</p>
+          </section>
+          <section class="block two">
+            <div>
+              <h3>Everyday spending</h3>
+              <div class="seg" role="group" aria-label="Everyday spending">
+                <button id="ev-normal" data-everyday="normal" class="${S.everyday === 'normal' ? 'on' : ''}">Normal ${money(S.cfg.everyday.normal)}</button>
+                <button id="ev-lean" data-everyday="lean" class="${S.everyday === 'lean' ? 'on' : ''}">Lean ${money(S.cfg.everyday.lean)}</button>
+              </div>
+            </div>
+            <div>
+              <h3>Card on the 25th</h3>
+              <div class="seg" role="group" aria-label="Card payment">
+                <button id="cm-full" data-card="full" class="${cardPref === 'full' ? 'on' : ''}">Pay in full</button>
+                <button id="cm-min" data-card="min" class="${cardPref === 'min' ? 'on' : ''}">Minimum</button>
+              </div>
+            </div>
+          </section>
+          <section class="block">
+            ${desk ? '' : strainMeter(true)}
+            <p class="${S.everyday === 'lean' ? 'warn' : 'hint'}">${leanNote()}</p>
+          </section>
+          ${S.car.status === 'broken' ? `<section class="block row"><span>Your car is broken. You're paying for transit.</span><button id="repair" class="btn small ghost" ${S.chq < S.car.repairCost ? 'disabled' : ''}>Repair ${money(S.car.repairCost)}</button></section>` : ''}
+          <section class="block">
+            <h3>This month</h3>
+            <ul class="sched">${pv.rows.map((r) => `<li><span class="d">${ordinal(r.day)}</span><span>${esc(r.label)}</span><span class="${r.cents > 0 ? 'gold' : ''}">${money(r.cents, true)}</span></li>`).join('')}</ul>
+            ${S.arrears.length ? `<p class="warn">Overdue: ${S.arrears.map((a) => `${esc(a.label)} ${money(a.cents)}`).join(' · ')}</p>` : ''}
+            <p class="${short ? 'warn' : 'hint'}">${short ? `Chequing runs short on the ${ordinal(pv.firstShort)}${pv.lowDay !== pv.firstShort ? ` and is ${money(-pv.low)} short by the ${ordinal(pv.lowDay)}` : ` by ${money(-pv.low)}`}. Move money before you start the day.` : `Lowest point in chequing: ${money(pv.low)} on the ${ordinal(pv.lowDay)}.`}</p>
+          </section>
+          <button id="start" class="btn primary">Start the day</button>`, 'morning');
+        sheet.querySelectorAll('[data-move]').forEach((b) => (b.onclick = () => { move = b.dataset.move; amount = 0; draw(); }));
+        sheet.querySelectorAll('[data-everyday]').forEach((b) => (b.onclick = () => { A.setEveryday(b.dataset.everyday); track('everyday', { level: S.everyday }); draw(); }));
+        sheet.querySelectorAll('[data-card]').forEach((b) => (b.onclick = () => { cardPref = b.dataset.card; draw(); }));
+        const r = el('amt');
+        const setAmt = (v) => { amount = v; r.value = v; el('amt-out').textContent = money(v, false, true); el('go').disabled = v <= 0; };
+        // snap to $10 steps while dragging, but the far end is always the exact maximum
+        r.oninput = () => { const v = +r.value; setAmt(v >= max - 500 ? max : Math.round(v / 1000) * 1000); };
+        el('amt-max').onclick = () => setAmt(max);
+        el('go').onclick = () => { if (mv.run(amount)) { track('move', { move, cents: amount }); amount = 0; World.sync(S, { crossed: 0 }); draw(); } };
+        if (el('repair')) el('repair').onclick = () => { if (A.repairCar()) { track('repair', {}); World.sync(S, { crossed: 0 }); draw(); } };
+        el('start').onclick = () => { track('start_day', { month: S.month }); resolve(); };
+      };
+      draw();
+    });
+  }
+
+  // ---------------------------------------------------------- the day ----
+  const BILL_TO = { rent: 'landlord', utilities: 'pole', everyday: 'grocery', car: 'car', car_repair: 'car', car_accident: 'car', medical_bill: 'clinic', phone_broken: 'grocery', wedding_invite: 'sky', blowout: 'grocery' };
+  const billTo = (id) => (id && id.startsWith('food') ? 'grocery' : BILL_TO[id] || 'home');
+  const EVENT_VIEW = { car_repair: 'car', car_accident: 'car', hours_cut: 'work', layoff: 'work', raise: 'work', extra_shifts: 'work', rehired: 'work',
+                       medical_bill: 'clinic', tax_refund: 'home', gift: 'home', phone_broken: 'home', wedding_invite: 'home', market_drop: 'bank', blowout: 'grocery' };
+  const SHORT_VIEW = { rent: 'landlord', utilities: 'home', everyday: 'grocery', car: 'car', card_min: 'bank' };
+  const shortView = (id) => (id && id.startsWith('food') ? 'grocery' : SHORT_VIEW[id] || EVENT_VIEW[id] || 'town');
+  const figureFor = (v) => (v === 'car' ? 'car' : v === 'work' ? 'work' : 'town');
+  const ticker = [];
+  let curDay = 1;
+
+  function dayPanel() {
+    // Controls are built once per day screen and never replaced while it is showing, so a tap can't land on a button mid-redraw.
+    if (sheet.hidden || !sheet.classList.contains('day') || !el('day-dyn')) {
+      open(`<div id="day-dyn"></div>
+        <div class="day-ctrl">
+          <div class="seg" role="group" aria-label="Speed">
+            <button id="sp-1" data-speed="1" class="${speed === 1 ? 'on' : ''}">1×</button>
+            <button id="sp-2" data-speed="2" class="${speed === 2 ? 'on' : ''}">2×</button>
+          </div>
+          <button id="skip" class="btn ghost">${skipping ? 'Skipping to tonight…' : 'Skip to tonight'}</button>
+        </div>`, 'day');
+      el('skip').onclick = () => { skipping = true; el('skip').textContent = 'Skipping to tonight…'; };
+      sheet.querySelectorAll('[data-speed]').forEach((b) => (b.onclick = () => {
+        speed = +b.dataset.speed; try { localStorage.setItem('fls-speed', String(speed)); } catch (e) {}
+        sheet.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', +x.dataset.speed === speed));
+        track('speed', { speed });
+      }));
+    }
+    const pct = ((curDay - 1) / 29) * 100;
+    const marks = [[1, 'Rent'], [15, 'Pay'], [25, 'Card'], [30, 'Pay']];
+    el('day-dyn').innerHTML = `
+      <div class="day-head"><span class="day">Day ${curDay} of 30</span><span class="hint">One day here is a month of your life</span></div>
+      <div class="track" aria-hidden="true"><div class="fill" style="width:${pct}%"></div>
+        ${marks.map(([d, l]) => `<span class="mk ${d <= curDay ? 'done' : ''}" style="left:${((d - 1) / 29) * 100}%"><b></b>${l}</span>`).join('')}
+        <span class="sun" style="left:${pct}%"></span></div>
+      ${balances(true)}
+      ${!desk && S.strain > 0 ? strainMeter(true) : ''}
+      ${desk ? comingUp() : ''}
+      <ul class="ticker" aria-live="polite">${ticker.slice(desk ? -12 : -3).reverse().map((t) => `<li class="${t.c || ''}"><span class="d">${t.d}</span>${esc(t.text)}<span class="amt">${t.amt || ''}</span></li>`).join('')}</ul>`;
+    renderSide();
+  }
+  function comingUp() {
+    const rows = schedulePreview().rows.filter((r) => r.day > curDay).slice(0, 7);
+    return `<section class="block"><h3>Coming up</h3>${rows.length ? `<ul class="sched">${rows.map((r) => `<li><span class="d">${ordinal(r.day)}</span><span>${esc(r.label)}</span><span class="${r.cents > 0 ? 'gold' : ''}">${money(r.cents, true)}</span></li>`).join('')}</ul>` : '<p class="hint">Nothing else this month.</p>'}</section>
+      <h3>Today and earlier</h3>`;
+  }
+  function tick(d, text, amt, c) { ticker.push({ d: ordinal(d), text, amt, c }); if (ticker.length > 20) ticker.shift(); }
+
+  async function flushLog(quiet) {
+    let notable = false;
+    while (logIdx < S.log.length) {
+      const l = S.log[logIdx++];
+      const d = l.d || curDay;
+      if (l.type === 'pay') { World.flow(S.job.status === 'ei' ? 'bank' : 'work', 'home'); tick(d, l.text, money(l.cents, true), 'gold'); notable = true; }
+      else if (l.type === 'bill') {
+        if (l.unpaid < l.cents) World.flow('home', billTo(l.id), { n: 7 });
+        if (!l.id.startsWith('food') || d === 7) tick(d, l.id.startsWith('food') ? 'Food' : l.text, money(-l.cents), l.unpaid ? 'red' : '');
+        notable = true;
+      }
+      else if (l.type === 'unpaid') { World.flow('home', billTo(l.id), { n: 4, red: true }); tick(d, `${l.text}${l.nsf ? ' · $48 fee' : ''}`, money(-l.cents), 'red'); notable = true; }
+      else if (l.type === 'cardpaid') { World.flow('home', 'bank', { n: 6 }); tick(d, 'Card payment', money(-l.cents)); notable = true; }
+      else if (l.type === 'late') { World.flow('bank', 'home', { n: 4, red: true }); tick(d, 'Card minimum missed · $35 fee', '', 'red'); notable = true; }
+      else if (l.type === 'frozen') { tick(d, 'Your card is frozen', '', 'red'); }
+      else if (l.type === 'settled') { World.flow('bank', 'home', { n: 6 }); tick(d, 'Investment sale arrives', money(l.cents, true), 'gold'); notable = true; }
+      else if (l.type === 'event') { await infoEvent(l); notable = true; }
+    }
+    World.sync(S, { crossed: curDay - 1 });
+    renderSide();
+    if (!quiet) dayPanel();
+    return notable;
+  }
+
+  const INFO = {
+    hours_cut: (l) => ['Your hours are cut', 'Your pay drops 30% this month and next.', 'red'],
+    layoff: () => ["You're laid off", "This month's second pay won't come. EI starts next month at 55% of your pay.", 'red'],
+    rehired: () => ['You find a new job', 'Full pay is back from this month.', 'gold'],
+    raise: () => ['You get a raise', '+4% on every pay from now on.', 'gold'],
+    extra_shifts: (l) => ['Extra shifts this month', `${money(l.data.amount, true)} into chequing. You could only get there because the car runs.`, 'gold'],
+    tax_refund: (l) => ['Tax refund', `${money(l.data.amount, true)} into chequing.`, 'gold'],
+    gift: (l) => ['A small gift', `${money(l.data.amount, true)} into chequing.`, 'gold'],
+    market_drop: (l) => ['The market drops', `Your investments lose ${Math.round(l.data.drop * 100)}% of their value. You haven't sold, so nothing is lost yet unless you sell.`, 'red'],
+  };
+  function infoEvent(l) {
+    const f = INFO[l.id]; if (!f) return Promise.resolve();
+    const [title, body, tone] = f(l);
+    const v = EVENT_VIEW[l.id] || 'town';
+    World.view(v, { shift: World.isSide() ? 0 : 0.26 }); World.placeFigure(figureFor(v));
+    if (l.id === 'tax_refund' || l.id === 'gift') World.flow('sky', 'home');
+    if (l.id === 'extra_shifts' || l.id === 'rehired' || l.id === 'raise') World.flow('work', 'home');
+    tick(l.d, title, l.data && l.data.amount ? money(l.data.amount, true) : '', tone === 'gold' ? 'gold' : 'red');
+    track('event', { id: l.id, month: S.month });
+    return new Promise((resolve) => {
+      open(`<div class="event ${tone}"><span class="dot"></span><h2>${esc(title)}</h2></div>
+        <p class="lead">${esc(body)}</p>${balances(true)}
+        <button id="ok" class="btn primary">Continue</button>`, 'choice');
+      el('ok').onclick = () => { World.view('town', { shift: World.isSide() ? 0 : 0.18 }); World.placeFigure('town'); resolve(); };
+      el('ok').focus({ preventScroll: true });
+    });
+  }
+
+  // options for paying something now
+  function payOptions(cost, opt) {
+    const room = FLS.cardRoom(S), inv = FLS.invValue(S), list = [];
+    list.push({ id: 'chq', title: 'Pay from chequing', right: S.chq >= cost ? `${money(S.chq)} → ${money(S.chq - cost)}` : `Only ${money(S.chq)} there`,
+                ok: S.chq >= cost, ans: { route: ['chequing'] } });
+    list.push({ id: 'sav', title: 'Pay from savings', right: S.sav >= cost ? `${money(S.sav)} → ${money(S.sav - cost)}` : `Only ${money(S.sav)} there`,
+                ok: S.sav >= cost, ans: { route: ['savings'] } });
+    if (opt.card) list.push({ id: 'card', title: 'Put it on the card', right: S.card.frozen ? 'Card frozen' : room >= cost ? 'Interest if not paid in full' : `Only ${money(room)} left`,
+                ok: !S.card.frozen && room >= cost, ans: { route: ['card'] }, tone: 'red' });
+    const canSell = opt.dueIn >= 3 && inv >= cost;
+    list.push({ id: 'sell', title: 'Sell investments', right: inv <= 0 ? 'None to sell' : opt.dueIn >= 3 ? (inv >= cost ? 'Cash in 3 days' : `Only ${money(inv)}`) : 'Cash takes 3 days', ok: canSell, ans: { route: ['later'], sell: cost } });
+    const anyFull = list.some((o) => o.ok);
+    if (!anyFull && S.chq + S.sav + (opt.card ? room : 0) > 0)
+      list.push({ id: 'mix', title: 'Pay what you can', right: 'The rest stays owed', ok: true, ans: { route: ['chequing', 'savings', ...(opt.card ? ['card'] : [])] }, tone: 'red' });
+    return list;
+  }
+  function choose(head, sub, options, v) {
+    World.view(v, { shift: World.isSide() ? 0 : 0.3 }); World.placeFigure(figureFor(v));
+    return new Promise((resolve) => {
+      open(`${head}<p class="lead">${sub}</p>
+        <div class="opts">${options.map((o, i) => `<button id="opt-${o.id}" class="opt ${o.tone || ''}" data-i="${i}" ${o.ok ? '' : 'disabled'}>
+          <span class="t">${o.ok ? '' : '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke-width="2"/></svg>'}${esc(o.title)}</span><span class="r">${esc(o.right)}</span></button>`).join('')}</div>`, 'choice');
+      sheet.querySelectorAll('.opt').forEach((b) => (b.onclick = () => {
+        const o = options[+b.dataset.i];
+        if (o.ans && o.ans.sell) A.sell(o.ans.sell);
+        resolve(o);
+      }));
+    });
+  }
+  async function eventChoice(ev) {
+    await flushLog(true);
+    const v = EVENT_VIEW[ev.id] || 'town';
+    const sub = {
+      car_repair: `Repair quote ${money(ev.cost)}, due today.`,
+      car_accident: `Insurance covers the repair. You pay the ${money(ev.cost)} deductible today, and your premium goes up $25 a month.`,
+      medical_bill: `Your plan doesn't cover it. ${money(ev.cost)}, due in 30 days.`,
+      phone_broken: `A new phone costs ${money(ev.cost)}.`,
+      wedding_invite: `Travel and a gift come to about ${money(ev.cost)}.`,
+      blowout: `Going without caught up with you: takeout, a weekend away, the things you'd put off. ${money(ev.cost)}, already spent.`,
+    }[ev.id] || money(ev.cost);
+    const subFull = sub + ((ev.id === 'car_repair' || ev.id === 'medical_bill') && S.strain > 0 ? ' Putting things off while lean made this more likely.' : '');
+    const opts = payOptions(ev.cost, { card: true, dueIn: ev.dueIn });
+    if (ev.options.includes('leave')) opts.push({ id: 'leave', title: 'Leave it · take transit', right: 'Car stays broken', ok: true, ans: { option: 'leave' } });
+    if (ev.options.includes('skip')) opts.push({ id: 'skip', title: ev.id === 'wedding_invite' ? 'Send your regrets' : 'Live with the crack', right: 'Costs nothing', ok: true, ans: { option: 'skip' } });
+    track('event', { id: ev.id, month: S.month, cost: ev.cost });
+    const head = `<div class="event ${ev.id === 'wedding_invite' || ev.id === 'phone_broken' ? 'blue' : 'red'}"><span class="dot"></span><h2>${esc(ev.label)}</h2></div>`;
+    const o = await choose(head, subFull, opts, v);
+    track('event_response', { id: ev.id, choice: o.id });
+    World.view('town', { shift: World.isSide() ? 0 : 0.18 }); World.placeFigure('town');
+    if (o.ans.option) return o.ans;
+    return { option: 'pay', route: o.ans.route };
+  }
+  async function shortfall(bill) {
+    await flushLog(true);
+    const v = shortView(bill.id);
+    const room = FLS.cardRoom(S), inv = FLS.invValue(S);
+    const opts = [];
+    opts.push({ id: 'sav', title: 'Move from savings', right: S.sav >= bill.short ? `${money(S.sav)} → ${money(S.sav - bill.short)}` : S.sav > 0 ? `Only ${money(S.sav)}` : 'Empty', ok: S.sav > 0, ans: { route: ['savings'] } });
+    if (bill.card) opts.push({ id: 'card', title: 'Put it on the card', right: S.card.frozen ? 'Card frozen' : room > 0 ? (room >= bill.short ? 'Interest if not paid in full' : `Only ${money(room)} left`) : 'Limit reached', ok: !S.card.frozen && room > 0, ans: { route: ['card'] }, tone: 'red' });
+    else if (bill.id === 'rent') opts.push({ id: 'card', title: 'Put it on the card', right: "Your landlord won't take a card", ok: false, ans: null });
+    opts.push({ id: 'sell', title: 'Sell investments', right: inv > 0 ? 'Cash in 3 days · still late today' : 'None to sell', ok: inv > 0, ans: { route: [], sell: Math.min(inv, bill.short) }, tone: 'blue' });
+    opts.push({ id: 'leave', title: 'Leave it unpaid', right: bill.preauth ? 'Bounces · $48 fee, then overdue' : 'Stays overdue', ok: true, ans: { route: [] }, tone: 'red' });
+    const isRent = bill.id === 'rent';
+    const head = `<div class="event red"><span class="dot"></span><h2>${esc(bill.label)} ${bill.id === 'card_min' ? 'is due' : 'is due today'}</h2></div>`;
+    const sub = `Chequing is ${money(bill.short)} short.${isRent && S.arrearsMonthEnds > 0 ? ' Rent is already overdue. If it is still unpaid at month end, you lose the apartment.' : ''}`;
+    track('shortfall', { id: bill.id, short: bill.short, month: S.month });
+    const o = await choose(head, sub, opts, v);
+    track('shortfall_response', { id: bill.id, choice: o.id });
+    World.view('town', { shift: World.isSide() ? 0 : 0.18 }); World.placeFigure('town');
+    return o.ans;
+  }
+
+  // -------------------------------------------------------- one month ----
+  async function playMonth() {
+    const g = FLS.monthG(S);
+    let r = g.next(), started = false;
+    ticker.length = 0; logIdx = S.log.length; skipping = false; curDay = 1;
+    while (!r.done) {
+      const q = r.value; let ans;
+      if (q.type === 'morning') {
+        logIdx = S.log.length;
+        await morningScreen();
+        World.view('town', { shift: World.isSide() ? 0 : 0.18, dur: 2.6 }); World.placeFigure('town');
+        dayPanel(); await wait(2400);                       // let the camera arrive before the day starts
+        started = true;
+      } else if (q.type === 'day') {
+        const notable = await flushLog(true);
+        curDay = q.day; dayPanel();
+        if (started && !skipping) await wait(notable ? 1900 : 750);   // about 30 s for a quiet month at 1×
+      } else if (q.type === 'shortfall') ans = await shortfall(q.bill);
+      else if (q.type === 'event') ans = await eventChoice(q.ev);
+      else if (q.type === 'cardMode') ans = cardPref;
+      r = g.next(ans);
+    }
+    curDay = 30; await flushLog(false);
+    await hold(skipping ? 900 : 2200);                      // a beat on the evening before it gets dark
+  }
+
+  // ------------------------------------------------------------ night ----
+  async function night(first) {
+    close(); renderHud(false);
+    if (!first) await fade(true);                                      // dusk: fade the day out
+    World.setNight(true); World.placeFigure('bed'); World.sync(S, { crossed: 30 });
+    World.view(first ? 'night' : 'sleep', { cut: true });
+    if (!first) { World.view('night', { dur: 9 }); }                   // slow push in on the bed while asleep
+    const last = S.ledger[S.ledger.length - 1], prev = S.ledger[S.ledger.length - 2];
+    const delta = last ? last.nw - (prev ? prev.nw : S.nw0) : 0;
+    const chips = [];
+    if (!first) {
+      chips.push(`<span class="chip ${delta >= 0 ? '' : 'red'}">This month ${money(delta, true)}</span>`);
+      if (S.card.bal > 0) chips.push(`<span class="chip red">Card ${money(S.card.bal, false, true)}${S.card.interestOn ? ' · charging interest' : ''}</span>`);
+      if (S.arrears.some((a) => a.essential)) chips.push(`<span class="chip red">Overdue: one more month and you lose the apartment</span>`);
+      if (S.car.status === 'broken') chips.push(`<span class="chip">Car broken · on transit</span>`);
+      if (S.job.status === 'ei') chips.push(`<span class="chip">On EI</span>`);
+      if (S.strain > 0) chips.push(`<span class="chip ${S.strain >= 3 ? 'red' : ''}">Strain: ${STRAIN_WORD[S.strain].toLowerCase()}</span>`);
+    }
+    const next = first ? MONTHS[0] : MONTHS[S.month];
+    const nightHtml = `
+      ${first ? '' : `<div class="night-top"><h2>End of ${MONTHS[S.month - 1]}</h2><div class="chips">${chips.join('')}</div></div>`}
+      <div class="night-mid">
+        <svg class="moon" viewBox="0 0 40 40" aria-hidden="true"><path d="M27 5a15 15 0 1 0 8 25A13 13 0 0 1 27 5z"/></svg>
+        <p class="big" id="night-big">${first ? 'Setting up your year' : 'Sleeping…'}</p>
+        <p class="hint" id="night-hint">${first ? 'A new life, drawn fresh' : `${next} is being decided`}</p>
+        <span class="dots" id="night-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <button id="wake" class="btn primary wake" hidden>Wake up</button>
+      </div>`;
+    if (desk) open(nightHtml, 'night');
+    else { overlay.innerHTML = nightHtml; overlay.hidden = false; }
+    await hold(60);
+    await fade(false);                                                 // fade into the bedroom
+    await hold(first ? 3500 : 5000);                                   // asleep while the month is drawn
+    el('night-big').textContent = first ? 'Your year is ready' : 'Morning';
+    el('night-hint').textContent = `${next} 1`;
+    el('night-dots').hidden = true;
+    const wake = el('wake'); wake.hidden = false; wake.focus({ preventScroll: true });
+    await new Promise((resolve) => (wake.onclick = resolve));
+    track('wake', { month: S.month });
+    wake.disabled = true;
+    await fade(true);                                                  // dawn: fade out, morning fades in
+    overlay.hidden = true; overlay.innerHTML = '';
+  }
+
+  // ------------------------------------------------------------- ends ----
+  function storyRows() {
+    const rows = [];
+    for (const l of S.log) {
+      if (l.type === 'event' && l.id !== 'rehired') {
+        const d = l.data || {};
+        const amt = d.amount ? money(d.amount, true) : d.cost ? money(-d.cost) : d.drop ? `−${Math.round(d.drop * 100)}%` : '';
+        rows.push([MONTHS[l.m - 1].slice(0, 3), l.text, amt, d.amount ? 'gold' : 'red']);
+      }
+      if (l.type === 'choice') rows.push([MONTHS[l.m - 1].slice(0, 3), l.text, '', '']);
+    }
+    if (S.totals.interestPaid) rows.push(['Year', 'Card interest', money(-S.totals.interestPaid), 'red']);
+    if (S.totals.fees) rows.push(['Year', 'Fees', money(-S.totals.fees), 'red']);
+    return rows;
+  }
+  function leanSummary() {
+    const lean = S.ledger.filter((x) => x.everyday === 'lean').length;
+    const blow = S.log.filter((l) => l.type === 'event' && l.id === 'blowout').length;
+    if (!lean) return '<p class="hint">You never went lean.</p>';
+    return `<p class="hint">You went lean for ${lean} month${lean > 1 ? 's' : ''}, saving ${money(lean * (S.cfg.everyday.normal - S.cfg.everyday.lean))}${blow ? `, and blew out ${blow} time${blow > 1 ? 's' : ''}` : ''}.</p>`;
+  }
+  function endScreen() {
+    const sm = FLS.summary(S), failed = S.status === 'failed';
+    track(failed ? 'life_failed' : 'year_complete', { month: S.month, keptPct: sm.keptPct });
+    World.setNight(false); World.placeFigure('table'); World.sync(S, { crossed: 30 });
+    World.view('morning', { shift: World.isSide() ? 0 : 0.32, cut: true });
+    renderHud(true);
+    fade(false);
+    const rows = storyRows();
+    open(`
+      ${failed ? `<div class="event red"><span class="dot"></span><h2>You couldn't keep up with ${S.endReason === 'rent' ? 'rent' : 'your essentials'}.</h2></div>
+                  <p class="lead">This life ended in ${MONTHS[S.month - 1]}. ${S.endReason === 'rent' ? 'Rent was unpaid at two month-ends in a row.' : 'Essentials went unpaid at two month-ends in a row.'}</p>`
+               : `<p class="eyebrow">December 31</p><h2 class="h-big">You made it through the year.</h2>
+                  <div class="kept"><span class="pct">${Math.round(sm.keptPct * 100)}%</span><span><b>of your income kept</b><br><span class="hint">${money(sm.kept)} of ${money(sm.income)}</span></span></div>`}
+      ${balances(true)}
+      ${leanSummary()}
+      <h3>What happened to you</h3>
+      <ul class="story">${rows.length ? rows.map(([m, t, a, c]) => `<li><span class="d">${m}</span><span>${esc(t)}</span><span class="${c}">${a}</span></li>`).join('') : '<li><span></span><span>A quiet year. Nothing went wrong, nothing extra came in.</span><span></span></li>'}</ul>
+      <button id="again" class="btn ${failed ? 'ghost' : 'primary'}">Start a new life</button>
+      <p class="hint center">Every life is a new year, drawn fresh. There are no do-overs.</p>`, 'end');
+    el('again').onclick = () => { track('new_life', {}); newLife(); };
+  }
+
+  // ---------------------------------------------------- where you stand ----
+  function openPanel() {
+    if (!S) return;
+    const j = { employed: 'Employed', laid_off: 'Laid off', ei: 'On EI' }[S.job.status];
+    const rows = storyRows();
+    panel.innerHTML = `<div class="panel-in" role="dialog" aria-modal="true" aria-label="Where you stand">
+      <div class="sheet-head"><h2>Where you stand</h2><button id="pclose" class="icon" aria-label="Close">✕</button></div>
+      ${balances()}
+      <ul class="facts">
+        <li><span>Pay this month</span><span>${money(FLS.payAmount(S))} · ${j}</span></li>
+        <li><span>Card</span><span>${money(S.card.bal, false, true)} of ${money(S.cfg.card.limit)}${S.card.frozen ? ' · frozen' : ''}</span></li>
+        <li><span>Overdue</span><span>${S.arrears.length ? money(S.arrears.reduce((a, x) => a + x.cents, 0)) : 'Nothing'}</span></li>
+        <li><span>Car</span><span>${S.car.status === 'usable' ? 'Runs' : `Broken · repair ${money(S.car.repairCost)}`}</span></li>
+        <li><span>Everyday spending</span><span>${S.everyday === 'lean' ? 'Lean' : 'Normal'}</span></li>
+      </ul>
+      ${strainMeter(false)}
+      <h3>So far</h3>
+      <ul class="story">${rows.length ? rows.map(([m, t, a, c]) => `<li><span class="d">${m}</span><span>${esc(t)}</span><span class="${c}">${a}</span></li>`).join('') : '<li><span></span><span>Nothing unusual yet.</span><span></span></li>'}</ul>
+    </div>`;
+    panel.hidden = false;
+    el('pclose').onclick = () => (panel.hidden = true);
+    el('pclose').focus();
+    track('inspect', { month: S.month });
+  }
+  el('hud-info').onclick = openPanel;
+  panel.addEventListener('click', (e) => { if (e.target === panel) panel.hidden = true; });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') panel.hidden = true; });
+
+  // ------------------------------------------------------------ start ----
+  let lifeToken = 0;
+  async function newLife() {
+    const token = ++lifeToken;
+    const seed = (crypto.getRandomValues(new Uint32Array(1))[0] || 1) >>> 0;
+    S = FLS.newLife(seed); A = FLS.api(S); cardPref = 'full'; move = 'chq-sav'; amount = 0;
+    window.__fls = S; window.__World = World;   // for debugging only
+    track('start', {});
+    World.sync(S, { month: 1 });
+    await night(true);
+    while (S.status === 'alive' && token === lifeToken) {
+      await playMonth();
+      if (S.status !== 'alive' || token !== lifeToken) break;
+      await night(false);
+    }
+    if (token === lifeToken) endScreen();
+  }
+
+  World.init(el('scene'));
+  layout();
+  newLife();
+})();
+
+</script>
