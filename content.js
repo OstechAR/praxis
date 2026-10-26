@@ -99,6 +99,18 @@ window.PRAXIS = {
       date: '',
       poster: { fig: '$50,000', line: 'a year of income, gone', cols: 14, groups: [[['g', 4], ['o', 10]]] },
     },
+     {
+      // Interactive lesson #2. Permanent ID not yet registered: keep this
+      // descriptive id until it is, then rename the file and id together.
+      id: 'budget-simulator',
+      title: 'Can you survive the ups and downs of the year?',
+      blurb: 'Manage your finances, make decisions that could come back months from now, and see if you can survive the year.',
+      file: 'pieces/financial-life-simulation.html',
+      status: 'published',              // change to 'published' with a date to release
+      stage: '2026-10-26',
+      date: '',
+      poster: { fig: '$1800/month', line: 'Best of luck', cols: 14, groups: [[['g', 4], ['o', 10]]] },
+    },
   ],
 
   /* ---------------------------------------------------------------------
