@@ -26,14 +26,25 @@ if (!C) {
 }
 const LINKS = C.links || {};
 const VIDEOS = C.videos || [];
+const SERIES = C.series || [];
+const TOPICS = C.topics || [];
 const PIECES = C.interactives || [];
 const TOOLS = C.tools || [];
 const EXTRA = C.pages || [];
-const FORMATS = { short: 'Short', long: 'Long-form' };
 
 const isLive = (x) => x.status !== 'upcoming';
 const newestFirst = (list) => list.filter(isLive).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 const notYet = (list) => list.filter((x) => !isLive(x));
+
+/* ---------- Kinds of content ---------- */
+const isFilm = (v) => v.format === 'long';
+const seriesOf = (v) => SERIES.find((s) => s.id === v.series);
+const isLesson = (v) => (seriesOf(v) || {}).kind === 'course';
+const inSeries = (s) => VIDEOS.filter((v) => v.series === s.id && isLive(v)).sort((a, b) => (a.step || 0) - (b.step || 0));
+const COURSES = SERIES.filter((s) => s.kind === 'course');
+const kindOf = (v) => (isFilm(v) ? 'Film' : isLesson(v) ? 'Lesson' : 'Short');
+const tagOf = (v) => v.label || kindOf(v);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -54,13 +65,59 @@ function poster(item, wide) {
   </div></div>`;
 }
 
+/* ---------- YouTube: a still image first, the player only on request ---------- */
+const ytId = (v) => (/^[\w-]{6,20}$/.test(v.youtube || '') ? v.youtube : '');
+const ytStill = (id, wide) => `https://i.ytimg.com/vi/${id}/${wide ? 'hq720' : 'oardefault'}.jpg`;
+const watchUrl = (v) => (ytId(v) ? (isFilm(v) ? `https://www.youtube.com/watch?v=${ytId(v)}` : `https://www.youtube.com/shorts/${ytId(v)}`) : v.url || '');
+
+function stillImg(v, wide) {
+  const id = ytId(v);
+  return `<img src="${ytStill(id, wide)}" data-alt-src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy">`;
+}
+
+/* The picture on a card: the video's own still when it has one, otherwise its block poster. */
+function still(v, wide) {
+  if (!ytId(v) || !isLive(v)) return poster(v, wide);
+  return `<div class="poster still${wide ? ' wide' : ''}" aria-hidden="true">${stillImg(v, wide)}${v.length ? `<span class="len">${esc(v.length)}</span>` : ''}</div>`;
+}
+
+const PLAY = '<span class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>';
+
+function player(v) {
+  const wide = isFilm(v);
+  if (!ytId(v)) return poster(v, wide);
+  return `<div class="player${wide ? ' wide' : ''}">
+    <button type="button" data-play="${esc(ytId(v))}" data-title="${esc(v.title)}" aria-label="Play the video: ${esc(v.title)}">${stillImg(v, wide)}${PLAY}</button>
+  </div>`;
+}
+
+// YouTube answers a missing still with a tiny grey placeholder, not an error.
+function swapStill(img) {
+  const alt = img.dataset && img.dataset.altSrc;
+  if (!alt) return;
+  delete img.dataset.altSrc;
+  img.src = alt;
+}
+document.addEventListener('load', (e) => {
+  const img = e.target;
+  if (img.tagName === 'IMG' && img.dataset.altSrc && img.naturalWidth <= 120) swapStill(img);
+}, true);
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') swapStill(e.target); }, true);
+
+/* ---------- Cards ---------- */
 function videoCard(v) {
-  const wide = v.format === 'long';
-  const inner = `${poster(v, wide)}
+  const wide = isFilm(v);
+  const inner = `${still(v, wide)}
     <div><h3>${esc(v.title)}</h3>
-    <div class="meta"><span>${esc(FORMATS[v.format] || '')}</span><span>${esc(isLive(v) ? formatDate(v.date) : v.stage || 'Coming up')}</span></div></div>`;
+    <div class="meta"><span>${esc(tagOf(v))}</span><span>${esc(isLive(v) ? formatDate(v.date) : v.stage || 'Coming up')}</span></div></div>`;
   const cls = 'card' + (wide ? ' wide' : '');
   return isLive(v) ? `<a class="${cls}" href="#/library/${esc(v.id)}">${inner}</a>` : `<div class="${cls}">${inner}</div>`;
+}
+
+function filmCard(v) {
+  return `<a class="film" href="#/library/${esc(v.id)}">${still(v, true)}
+    <div><h3>${esc(v.title)}</h3>
+    <div class="meta"><span>Film${v.length ? ', ' + esc(v.length) : ''}</span><span>${esc(formatDate(v.date))}</span></div></div></a>`;
 }
 
 function pieceCard(p) {
@@ -71,9 +128,42 @@ function pieceCard(p) {
   return isLive(p) ? `<a class="piece" href="#/interactive/${esc(p.id)}">${inner}</a>` : `<div class="piece">${inner}</div>`;
 }
 
+function seriesCount(s) {
+  const n = inSeries(s).length;
+  if (s.kind === 'course') return s.planned && s.planned > n ? `${n} of ${s.planned} lessons out` : plural(n, 'lesson');
+  return plural(n, 'part') + (s.film ? ' and a film' : '');
+}
+
+function seriesPicture(s) {
+  const film = VIDEOS.find((v) => v.id === s.film && isLive(v));
+  if (s.poster) return poster(s, true);
+  if (film) return still(film, true);
+  return poster({ poster: { fig: String(inSeries(s).length), line: 'videos', cols: 10, groups: [] } }, true);
+}
+
+/* A course or series, shown as one band: what it is on the left, its picture on the right. */
+function seriesBand(s, heading = 'h3') {
+  const first = inSeries(s)[0];
+  const course = s.kind === 'course';
+  return `<div class="split band">
+    <div>
+      <p class="kicker">${course ? 'Course' : 'Series'}<span>${esc(seriesCount(s))}</span></p>
+      <${heading} class="band-title">${esc(s.title)}</${heading}>
+      ${s.blurb ? `<p class="lede">${esc(s.blurb)}</p>` : ''}
+      <div class="actions">
+        <a class="btn primary" href="#/series/${esc(s.id)}">${course ? 'Open the course' : 'See the series'}</a>
+        ${first ? `<a class="btn" href="#/library/${esc(first.id)}">Start with ${esc((first.label || 'the first video').toLowerCase())}</a>` : ''}
+      </div>
+    </div>
+    <a href="#/series/${esc(s.id)}" tabindex="-1" aria-hidden="true">${seriesPicture(s)}</a>
+  </div>`;
+}
+
 /* ---------- Pages ---------- */
 function renderHome() {
-  const videos = [...newestFirst(VIDEOS), ...notYet(VIDEOS).filter((v) => v.format === 'short').slice(0, 1)];
+  const film = newestFirst(VIDEOS.filter(isFilm))[0];
+  const shorts = newestFirst(VIDEOS.filter((v) => !isFilm(v) && !isLesson(v))).slice(0, 5);
+  const course = COURSES.find((s) => inSeries(s).length);
   const piece = newestFirst(PIECES)[0];
   const tool = TOOLS[0];
   const interest = Array.from({ length: 25 }, (_, i) => `<i class="blk g" style="--i:${i}"></i>`).join('');
@@ -102,17 +192,35 @@ function renderHome() {
       </div>
     </section>
 
-    ${videos.length ? `<section class="section">
-      <div class="section-head">
-        <h2>Latest videos</h2>
-        <a class="text-link" href="#/library">See all videos</a>
+    ${film ? `<section class="section">
+      <div class="split feature">
+        <a href="#/library/${esc(film.id)}" tabindex="-1" aria-hidden="true">${still(film, true)}</a>
+        <div>
+          <p class="kicker">Latest film<span>${esc(film.length || '')}</span></p>
+          <h2>${esc(film.title)}</h2>
+          ${film.takeaway || film.summary ? `<p class="lede">${esc(film.takeaway || film.summary)}</p>` : ''}
+          <div class="actions">
+            <a class="btn primary" href="#/library/${esc(film.id)}">Watch the film</a>
+            <a class="btn" href="#/library" data-show="films">All films</a>
+          </div>
+        </div>
       </div>
-      <div class="shelf">${videos.map(videoCard).join('')}</div>
+    </section>` : ''}
+
+    ${course ? `<section class="section">${seriesBand(course, 'h2')}</section>` : ''}
+
+    ${shorts.length ? `<section class="section">
+      <div class="section-head">
+        <h2>Latest Shorts</h2>
+        <a class="text-link" href="#/library" data-show="shorts">See all Shorts</a>
+      </div>
+      <div class="shelf">${shorts.map(videoCard).join('')}</div>
     </section>` : ''}
 
     ${piece ? `<section class="section">
       <div class="split">
         <div>
+          <p class="kicker">Interactive</p>
           <h2>${esc(piece.title)}</h2>
           ${piece.blurb ? `<p class="lede">${esc(piece.blurb)}</p>` : ''}
           <div class="actions">
@@ -137,48 +245,156 @@ function renderHome() {
   </div>`;
 }
 
-const libraryState = { filter: 'all' };
+/* The library is everything Praxis makes, sorted by the kind of thing it is. */
+const libraryState = { show: 'all' };
+
+function shortsByTopic(list) {
+  const named = TOPICS.map(([id, label]) => [label, list.filter((v) => v.topic === id)]);
+  const known = new Set(TOPICS.map(([id]) => id));
+  const rest = list.filter((v) => !known.has(v.topic));
+  return [...named, ['More', rest]].filter(([, items]) => items.length);
+}
 
 function renderLibrary() {
-  const f = libraryState.filter;
-  const match = (v) => f === 'all' || v.format === f;
-  const out = newestFirst(VIDEOS).filter(match);
-  const next = notYet(VIDEOS).filter(match);
-  const used = Object.keys(FORMATS).filter((k) => VIDEOS.some((v) => v.format === k));
-  const chips = [['all', 'All'], ...used.map((k) => [k, k === 'short' ? 'Shorts' : FORMATS[k]])]
-    .map(([k, label]) => `<button type="button" data-filter="${k}" aria-pressed="${k === f}">${label}</button>`).join('');
+  const films = newestFirst(VIDEOS.filter(isFilm));
+  const shorts = newestFirst(VIDEOS.filter((v) => !isFilm(v) && !isLesson(v)));
+  const sets = SERIES.filter((s) => inSeries(s).length);
+  const pieces = newestFirst(PIECES);
+  const next = notYet(VIDEOS);
+
+  const kinds = [
+    ['films', 'Films', films.length],
+    ['sets', COURSES.length ? 'Courses and series' : 'Series', sets.length],
+    ['shorts', 'Shorts', shorts.length],
+    ['interactive', 'Interactive', pieces.length],
+  ].filter(([, , n]) => n);
+  const show = kinds.some(([k]) => k === libraryState.show) ? libraryState.show : 'all';
+  const on = (k) => show === 'all' || show === k;
+  const chips = [['all', 'All'], ...kinds]
+    .map(([k, label, n]) => `<button type="button" data-show="${k}" aria-pressed="${k === show}">${label}${n ? `<span>${n}</span>` : ''}</button>`).join('');
+  const lessons = COURSES.reduce((n, s) => n + inSeries(s).length, 0);
+
   return `
   <div class="wrap">
     <header class="page-head">
       <h1>Library</h1>
-      <p class="lede">Every Praxis video, newest first. Each one starts with a single question.</p>
-      ${used.length > 1 ? `<div class="filters" role="group" aria-label="Show">${chips}</div>` : ''}
+      <p class="lede">Everything Praxis makes, sorted by what it is. Each one starts with a single question.</p>
+      ${kinds.length > 1 ? `<div class="filters" role="group" aria-label="Show">${chips}</div>` : ''}
     </header>
-    <section class="group">
-      <h2>Out now</h2>
-      ${out.length ? `<div class="shelf">${out.map(videoCard).join('')}</div>` : '<p class="empty">Nothing published here yet.</p>'}
-    </section>
-    ${next.length ? `<section class="group"><h2>Coming up</h2><div class="shelf">${next.map(videoCard).join('')}</div></section>` : ''}
+
+    ${on('films') && films.length ? `<section class="group">
+      <div class="group-head"><h2>Films</h2><p>Longer stories that follow one question all the way through.</p></div>
+      <div class="films">${films.map(filmCard).join('')}</div>
+    </section>` : ''}
+
+    ${on('sets') && sets.length ? `<section class="group">
+      <div class="group-head"><h2>${COURSES.length ? 'Courses and series' : 'Series'}</h2><p>Videos made to be watched in order.</p></div>
+      <div class="bands">${sets.map((s) => seriesBand(s)).join('')}</div>
+    </section>` : ''}
+
+    ${on('shorts') && shorts.length ? `<section class="group">
+      <div class="group-head"><h2>Shorts</h2><p>One question, answered in under a minute.${lessons ? ` Course lessons are kept with their course.` : ''}</p></div>
+      ${shortsByTopic(shorts).map(([label, items]) => `<h3 class="topic">${esc(label)}<span>${items.length}</span></h3>
+      <div class="shelf">${items.map(videoCard).join('')}</div>`).join('')}
+    </section>` : ''}
+
+    ${on('interactive') && pieces.length ? `<section class="group">
+      <div class="group-head"><h2>Interactive</h2><p>Explanations you move through yourself, at your own speed.</p></div>
+      <div class="pieces">${pieces.map(pieceCard).join('')}</div>
+    </section>` : ''}
+
+    ${show === 'all' && next.length ? `<section class="group"><div class="group-head"><h2>Coming up</h2></div><div class="shelf">${next.map(videoCard).join('')}</div></section>` : ''}
+  </div>`;
+}
+
+const BACK_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+
+function lessonRow(v) {
+  return `<li><a class="lesson" href="#/library/${esc(v.id)}">
+    <span class="n">${esc(v.label || kindOf(v))}</span>
+    <span class="t"><b>${esc(v.title)}</b>${v.summary ? `<span>${esc(v.summary)}</span>` : ''}</span>
+    <span class="go" aria-hidden="true">Watch</span>
+  </a></li>`;
+}
+
+function renderSeries(s) {
+  const items = inSeries(s);
+  const course = s.kind === 'course';
+  const film = VIDEOS.find((v) => v.id === s.film && isLive(v));
+  const rungs = (s.rungs || []).map((r) => ({ ...r, items: items.filter((v) => v.rung === r.id) }));
+  const loose = items.filter((v) => !rungs.some((r) => r.id === v.rung));
+  const left = s.planned && s.planned > items.length ? s.planned - items.length : 0;
+  return `
+  <div class="wrap">
+    <a class="back" href="#/library">${BACK_ICON}Library</a>
+    <header class="page-head series-head">
+      <div>
+        <p class="kicker">${course ? 'Course' : 'Series'}<span>${esc(seriesCount(s))}</span></p>
+        <h1>${esc(s.title)}</h1>
+        ${s.blurb ? `<p class="lede">${esc(s.blurb)}</p>` : ''}
+        ${s.audience ? `<p class="lede small">${esc(s.audience)}</p>` : ''}
+        <div class="actions">
+          ${items[0] ? `<a class="btn primary" href="#/library/${esc(items[0].id)}">Start with ${esc((items[0].label || 'the first video').toLowerCase())}</a>` : ''}
+          ${film ? `<a class="btn" href="#/library/${esc(film.id)}">Watch the film</a>` : ''}
+        </div>
+      </div>
+      ${s.poster ? poster(s, true) : ''}
+    </header>
+
+    ${film ? `<section class="group">
+      <div class="group-head"><h2>The film</h2></div>
+      <div class="films">${filmCard(film)}</div>
+    </section>` : ''}
+
+    ${rungs.map((r) => `<section class="group rung">
+      <div class="group-head"><h2>${esc(r.title)}<span>${esc(r.range || '')}</span></h2>${r.covers ? `<p>${esc(r.covers)}</p>` : ''}</div>
+      ${r.items.length ? `<ol class="lessons">${r.items.map(lessonRow).join('')}</ol>` : '<p class="empty">These lessons aren’t out yet.</p>'}
+    </section>`).join('')}
+
+    ${loose.length ? `<section class="group">
+      ${rungs.length || film ? `<div class="group-head"><h2>${film ? 'The Shorts' : 'More'}</h2></div>` : ''}
+      ${course ? `<ol class="lessons">${loose.map(lessonRow).join('')}</ol>` : `<div class="shelf">${loose.map(videoCard).join('')}</div>`}
+    </section>` : ''}
+
+    ${left ? `<p class="fine after">${plural(left, 'more video')} to come in this course.</p>` : ''}
+    ${s.fine ? `<p class="fine after">${esc(s.fine)}</p>` : ''}
   </div>`;
 }
 
 function renderVideo(v) {
-  const watch = v.url ? `<a class="btn primary" href="${esc(v.url)}" target="_blank" rel="noopener">Watch the video</a>` : '';
-  const tool = v.tool ? `<a class="btn${watch ? '' : ' primary'}" href="#/${esc(v.tool.page)}">${esc(v.tool.label)}</a>` : '';
+  const s = seriesOf(v);
+  const items = s ? inSeries(s) : [];
+  const at = items.indexOf(v);
+  const prev = at > 0 ? items[at - 1] : null;
+  const next = at >= 0 && at < items.length - 1 ? items[at + 1] : null;
+  const film = VIDEOS.find((x) => x.id === (v.film || (s && s.film)) && isLive(x) && x !== v);
+  const url = watchUrl(v);
+  const where = s
+    ? `${v.label ? esc(v.label) + ' of ' : 'Part of '}<a href="#/series/${esc(s.id)}">${esc(s.title)}</a>`
+    : esc(kindOf(v)) + (v.length ? ', ' + esc(v.length) : '');
+  const buttons = [
+    next ? `<a class="btn primary" href="#/library/${esc(next.id)}">Next: ${esc(next.label || next.title)}</a>` : '',
+    v.worksheet ? `<a class="btn" href="${esc(v.worksheet)}" target="_blank" rel="noopener">Free worksheet</a>` : '',
+    film ? `<a class="btn" href="#/library/${esc(film.id)}">Watch the full film</a>` : '',
+    v.tool ? `<a class="btn" href="#/${esc(v.tool.page)}">${esc(v.tool.label)}</a>` : '',
+    url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ytId(v) ? 'Watch on YouTube' : 'Watch the video'}</a>` : '',
+  ].filter(Boolean).join('');
   return `
   <div class="wrap">
-    <a class="back" href="#/library"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Library</a>
-    <article class="video">
-      ${poster(v, false)}
+    <a class="back" href="${s ? `#/series/${esc(s.id)}` : '#/library'}">${BACK_ICON}${s ? esc(s.title) : 'Library'}</a>
+    <article class="video${isFilm(v) ? ' long' : ''}">
+      ${player(v)}
       <div>
         <h1>${esc(v.title)}</h1>
-        <p class="when">${esc(FORMATS[v.format] || 'Video')}, published ${formatDate(v.date)}</p>
+        <p class="when">${where}. Published ${formatDate(v.date)}.</p>
         ${v.summary ? `<p class="summary">${esc(v.summary)}</p>` : ''}
         ${v.takeaway ? `<p class="takeaway">${esc(v.takeaway)}</p>` : ''}
-        ${watch || tool ? `<div class="actions">${watch}${tool}</div>` : ''}
+        ${buttons ? `<div class="actions">${buttons}</div>` : ''}
         ${v.numbers ? `<dl class="numbers">${v.numbers.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd>${esc(val)}</dd></div>`).join('')}</dl>` : ''}
         ${v.fine ? `<p class="fine">${esc(v.fine)}</p>` : ''}
         ${v.source ? `<p class="fine">Source: <a href="${esc(v.source.url)}" target="_blank" rel="noopener">${esc(v.source.label)}</a></p>` : ''}
+        ${s && s.fine ? `<p class="fine">${esc(s.fine)}</p>` : ''}
+        ${prev ? `<p class="fine"><a href="#/library/${esc(prev.id)}">Previous: ${esc(prev.label ? prev.label + ', ' : '')}${esc(prev.title)}</a></p>` : ''}
       </div>
     </article>
   </div>`;
@@ -206,7 +422,7 @@ function renderMissing() {
     <header class="page-head">
       <h1>Page not found</h1>
       <p class="lede">There’s nothing at this address. It may have moved, or the link may be mistyped.</p>
-      <div class="actions" style="margin-top:28px"><a class="btn primary" href="#/">Go to the home page</a><a class="btn" href="#/library">Browse the library</a></div>
+      <div class="actions"><a class="btn primary" href="#/">Go to the home page</a><a class="btn" href="#/library">Browse the library</a></div>
     </header>
   </div>`;
 }
@@ -257,6 +473,10 @@ function resolve(path) {
     const v = VIDEOS.find((x) => x.id === second && isLive(x));
     if (v) return { nav: 'library', title: v.title, html: () => renderVideo(v) };
   }
+  if (first === 'series') {
+    const s = SERIES.find((x) => x.id === second && inSeries(x).length);
+    if (s) return { nav: s.kind === 'course' ? 'series/' + s.id : 'library', title: s.title, html: () => renderSeries(s) };
+  }
   if (first === 'interactive' && PIECES.length) {
     if (!second) return { nav: 'interactive', title: 'Interactive', html: renderInteractive };
     const p = PIECES.find((x) => x.id === second && isLive(x));
@@ -306,8 +526,21 @@ function render(moved) {
 }
 
 document.addEventListener('click', (e) => {
-  const filter = e.target.closest('[data-filter]');
-  if (filter) { libraryState.filter = filter.dataset.filter; render(false); return; }
+  const play = e.target.closest('[data-play]');
+  if (play) {
+    const frame = document.createElement('iframe');
+    frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(play.dataset.play)}?autoplay=1&rel=0&playsinline=1`;
+    frame.title = play.dataset.title || 'Video';
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen = true;
+    play.replaceWith(frame);
+    return;
+  }
+  const show = e.target.closest('[data-show]');
+  if (show) {
+    libraryState.show = show.dataset.show;
+    if (show.tagName === 'BUTTON') { render(false); return; }
+  }
   const a = e.target.closest('a[href^="#/"]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
@@ -320,6 +553,7 @@ window.addEventListener('hashchange', onAddressChange);
 /* ---------- Menus ---------- */
 const menu = [
   { id: 'library', label: 'Library' },
+  ...COURSES.filter((s) => inSeries(s).length).slice(0, 1).map((s) => ({ id: 'series/' + s.id, label: 'Course' })),
   ...TOOLS.map((t) => ({ id: t.id, label: t.label })),
   ...(PIECES.length ? [{ id: 'interactive', label: 'Interactive' }] : []),
   ...EXTRA.map((p) => ({ id: p.id, label: p.label })),
