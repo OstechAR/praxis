@@ -59,7 +59,7 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--hairline);
 }
 .bar-inner { display: flex; align-items: center; gap: 16px; height: 56px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; flex: none; }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; flex: none; }
 .brand svg { width: 28px; height: 28px; flex: none; }
 .brand b { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .brand span { display: none; font-size: 14px; color: var(--muted); }
@@ -90,11 +90,13 @@ button { font: inherit; color: inherit; }
 #view { flex: 1 0 auto; }
 #view:focus { outline: none; }
 .section { padding: 56px 0; border-top: 1px solid var(--hairline); }
-.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 24px; }
 h2 { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
 .lede { font-size: 18px; line-height: 1.5; color: var(--muted); max-width: 46ch; }
-.text-link { font-weight: 500; white-space: nowrap; text-underline-offset: 4px; text-decoration-color: var(--hairline); }
+.text-link { position: relative; font-weight: 500; white-space: nowrap; text-underline-offset: 4px; text-decoration-color: var(--hairline); }
 .text-link:hover { text-decoration-color: var(--white); }
+/* A larger area to tap, without moving anything. */
+.text-link::after { content: ''; position: absolute; inset: -10px -8px; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center;
@@ -254,6 +256,10 @@ a.film:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
   border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface);
 }
 .player.wide { max-width: none; aspect-ratio: 16 / 9; }
+/* A phone held sideways: keep a vertical video inside the screen. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .player:not(.wide) { max-width: calc((100vh - 76px) * 9 / 16); max-width: calc((100svh - 76px) * 9 / 16); }
+}
 .player button, .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; background: none; }
 .player button { cursor: pointer; }
 .player .play {
@@ -307,18 +313,51 @@ a.piece:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
 .foot .brand b { font-size: 15px; color: var(--white); }
 .foot .brand span { display: inline; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.foot nav a { display: inline-flex; align-items: center; min-height: 32px; text-decoration: none; }
+.foot nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 .foot nav a:hover { color: var(--white); }
 .foot p { max-width: 58ch; }
+
+/* ---------- Phones: the menu gets a row of its own, so every link shows ---------- */
+@media (max-width: 559px) {
+  html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 116px); }
+  .bar-inner { flex-wrap: wrap; height: auto; gap: 0; }
+  .bar .brand { min-height: 52px; }
+  .bar .brand span { display: inline; }
+  .site-nav {
+    flex: 1 0 100%; gap: 0; overflow: visible;
+    margin: 0 calc(var(--gutter) * -1); padding: 0 calc(var(--gutter) - 8px);
+    border-top: 1px solid var(--hairline);
+  }
+  .site-nav a { flex: 1 1 auto; justify-content: center; padding: 0 4px; }
+
+  /* A tool or an interactive piece fills the screen, so there the bar drops
+     to one row: the mark alone, then the menu. The name stays for screen readers. */
+  html.embed-mode .bar-inner { flex-wrap: nowrap; gap: 6px; }
+  html.embed-mode .bar .brand { position: relative; min-height: 44px; }
+  html.embed-mode .bar .brand::after { content: ''; position: absolute; inset: 0 -8px; }
+  html.embed-mode .bar .brand b, html.embed-mode .bar .brand span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  html.embed-mode .site-nav {
+    flex: 1 1 auto; min-width: 0; margin: 0 -8px 0 0; padding: 0; border-top: 0;
+    overflow-x: auto;
+  }
+}
+@media (max-width: 359px) {
+  .site-nav { padding: 0 6px; }
+  .site-nav a { padding: 0 2px; font-size: 13px; }
+}
 
 /* ---------- Wider screens ---------- */
 @media (min-width: 560px) {
   :root { --gutter: 28px; }
   .films { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .brand span { display: inline; }
   .site-nav a { padding: 0 12px; font-size: 15px; }
   .site-nav .tag { display: inline-block; }
   .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 18px; }
+}
+@media (min-width: 640px) {
+  .brand span { display: inline; }
 }
 @media (min-width: 900px) {
   :root { --gutter: 40px; }
