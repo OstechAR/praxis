@@ -71,7 +71,7 @@ h1{font-family:var(--f-label);font-weight:600;font-size:1.15rem;letter-spacing:.
 <div id="app">
   <header class="bar">
     <div class="id">
-      <span class="tag">Interactive lesson · Insurance · Draft</span>
+      <span class="tag">Interactive lesson · Insurance</span>
       <h1 id="seg">One paycheque</h1>
     </div>
     <div class="bar-actions">
@@ -362,6 +362,8 @@ $('voiceBtn').addEventListener('click',()=>{voice=!voice;if(!voice&&synth){try{s
 $('helpBtn').addEventListener('click',()=>{$('help').hidden=false;$('helpClose').focus();});
 $('helpClose').addEventListener('click',()=>{$('help').hidden=true;$('helpBtn').focus();});
 $('logBtn').addEventListener('click',()=>{$('help').hidden=true;$('log').hidden=false;$('logClose').focus();});
+// The standards log is for the production team: its button only shows at the #log address.
+if(location.hash!=='#log')$('logBtn').parentNode.remove();
 $('logClose').addEventListener('click',()=>{$('log').hidden=true;$('helpBtn').focus();});
 ['help','log'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).hidden=true;}));
 window.addEventListener('keydown',e=>{

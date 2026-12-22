@@ -376,6 +376,8 @@ $('voiceBtn').addEventListener('click',()=>{voice=!voice;if(!voice&&synth){try{s
 $('helpBtn').addEventListener('click',()=>{$('help').hidden=false;$('helpClose').focus();});
 $('helpClose').addEventListener('click',()=>{$('help').hidden=true;$('helpBtn').focus();});
 $('logBtn').addEventListener('click',()=>{$('help').hidden=true;$('log').hidden=false;$('logClose').focus();});
+// The standards log is for the production team: its button only shows at the #log address.
+if(location.hash!=='#log')$('logBtn').parentNode.remove();
 $('logClose').addEventListener('click',()=>{$('log').hidden=true;$('helpBtn').focus();});
 ['help','log'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).hidden=true;}));
 window.addEventListener('keydown',e=>{
