@@ -72,7 +72,9 @@ const watchUrl = (v) => (ytId(v) ? (isFilm(v) ? `https://www.youtube.com/watch?v
 
 function stillImg(v, wide) {
   const id = ytId(v);
-  return `<img src="${ytStill(id, wide)}" data-alt-src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy">`;
+  // A Short with no custom thumbnail has no "oardefault"; "oar2" is a clean vertical frame.
+  const spare = (wide ? ['hqdefault'] : ['oar2', 'hqdefault']).map((f) => `https://i.ytimg.com/vi/${id}/${f}.jpg`).join('|');
+  return `<img src="${ytStill(id, wide)}" data-alt-src="${spare}" alt="" loading="lazy">`;
 }
 
 /* The picture on a card: the video's own still when it has one, otherwise its block poster. */
@@ -93,10 +95,11 @@ function player(v) {
 
 // YouTube answers a missing still with a tiny grey placeholder, not an error.
 function swapStill(img) {
-  const alt = img.dataset && img.dataset.altSrc;
-  if (!alt) return;
-  delete img.dataset.altSrc;
-  img.src = alt;
+  const spare = ((img.dataset && img.dataset.altSrc) || '').split('|').filter(Boolean);
+  if (!spare.length) return;
+  const next = spare.shift();
+  if (spare.length) img.dataset.altSrc = spare.join('|'); else delete img.dataset.altSrc;
+  img.src = next;
 }
 document.addEventListener('load', (e) => {
   const img = e.target;
