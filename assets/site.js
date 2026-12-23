@@ -544,6 +544,14 @@ document.addEventListener('click', (e) => {
     libraryState.show = show.dataset.show;
     if (show.tagName === 'BUTTON') { render(false); return; }
   }
+  // "Skip to content" moves focus only: "#view" must not reach the router as a page address.
+  if (e.target.closest('.skip')) {
+    e.preventDefault();
+    const view = $('#view');
+    const to = view.hidden ? [...document.querySelectorAll('#embeds iframe')].find((f) => f.offsetParent) : view;
+    if (to) to.focus();
+    return;
+  }
   const a = e.target.closest('a[href^="#/"]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
@@ -561,6 +569,7 @@ const menu = [
   ...(PIECES.length ? [{ id: 'interactive', label: 'Interactive' }] : []),
   ...EXTRA.map((p) => ({ id: p.id, label: p.label })),
 ];
+{ const y = document.getElementById('year'); if (y) y.textContent = new Date().getFullYear(); }
 $('#site-nav').innerHTML = menu.map((m) => `<a href="#/${esc(m.id)}" data-page="${esc(m.id)}">${esc(m.label)}</a>`).join('');
 $('#foot-nav').innerHTML = menu.map((m) => `<a href="#/${esc(m.id)}">${esc(m.label)}</a>`).join('')
   + (LINKS.youtube ? `<a href="${esc(LINKS.youtube)}" target="_blank" rel="noopener">YouTube</a>` : '');

@@ -25,6 +25,7 @@
 <body>
 <!-- This file is only the frame. Content lives in content.js; each tool or
      interactive piece is its own file in pieces/. See README.md. -->
+<a class="skip" href="#view">Skip to content</a>
 <header class="bar">
   <div class="wrap bar-inner">
     <a class="brand" href="#/" data-brand></a>
@@ -32,7 +33,7 @@
   </div>
 </header>
 
-<main id="view" tabindex="-1"></main>
+<main id="view" tabindex="-1"><noscript><p style="max-width:62ch;margin:24px auto;padding:0 20px;font:16px/1.5 system-ui,sans-serif;color:#98a2b1">Praxis needs JavaScript to show its library, course and tools. Turn it on in your browser, or watch on <a style="color:#f5f7fa" href="https://www.youtube.com/@PraxisbyOakridge">YouTube</a>.</p></noscript></main>
 <div id="embeds" hidden></div>
 
 <footer class="foot" id="foot">
@@ -40,7 +41,7 @@
     <a class="brand" href="#/" data-brand></a>
     <nav id="foot-nav" aria-label="Footer"></nav>
     <p>Praxis explains how money works. It is education, not financial advice. The tools give estimates only, and the examples are illustrations, not offers.</p>
-    <p>© 2026 Oakridge</p>
+    <p>© <span id="year">2026</span> Oakridge</p>
   </div>
 </footer>
 
