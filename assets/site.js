@@ -72,7 +72,9 @@ const watchUrl = (v) => (ytId(v) ? (isFilm(v) ? `https://www.youtube.com/watch?v
 
 function stillImg(v, wide) {
   const id = ytId(v);
-  return `<img src="${ytStill(id, wide)}" data-alt-src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy">`;
+  // A Short with no custom thumbnail has no "oardefault"; "oar2" is a clean vertical frame.
+  const spare = (wide ? ['hqdefault'] : ['oar2', 'hqdefault']).map((f) => `https://i.ytimg.com/vi/${id}/${f}.jpg`).join('|');
+  return `<img src="${ytStill(id, wide)}" data-alt-src="${spare}" alt="" loading="lazy">`;
 }
 
 /* The picture on a card: the video's own still when it has one, otherwise its block poster. */
@@ -93,10 +95,11 @@ function player(v) {
 
 // YouTube answers a missing still with a tiny grey placeholder, not an error.
 function swapStill(img) {
-  const alt = img.dataset && img.dataset.altSrc;
-  if (!alt) return;
-  delete img.dataset.altSrc;
-  img.src = alt;
+  const spare = ((img.dataset && img.dataset.altSrc) || '').split('|').filter(Boolean);
+  if (!spare.length) return;
+  const next = spare.shift();
+  if (spare.length) img.dataset.altSrc = spare.join('|'); else delete img.dataset.altSrc;
+  img.src = next;
 }
 document.addEventListener('load', (e) => {
   const img = e.target;
@@ -541,6 +544,14 @@ document.addEventListener('click', (e) => {
     libraryState.show = show.dataset.show;
     if (show.tagName === 'BUTTON') { render(false); return; }
   }
+  // "Skip to content" moves focus only: "#view" must not reach the router as a page address.
+  if (e.target.closest('.skip')) {
+    e.preventDefault();
+    const view = $('#view');
+    const to = view.hidden ? [...document.querySelectorAll('#embeds iframe')].find((f) => f.offsetParent) : view;
+    if (to) to.focus();
+    return;
+  }
   const a = e.target.closest('a[href^="#/"]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
@@ -558,6 +569,7 @@ const menu = [
   ...(PIECES.length ? [{ id: 'interactive', label: 'Interactive' }] : []),
   ...EXTRA.map((p) => ({ id: p.id, label: p.label })),
 ];
+{ const y = document.getElementById('year'); if (y) y.textContent = new Date().getFullYear(); }
 $('#site-nav').innerHTML = menu.map((m) => `<a href="#/${esc(m.id)}" data-page="${esc(m.id)}">${esc(m.label)}</a>`).join('');
 $('#foot-nav').innerHTML = menu.map((m) => `<a href="#/${esc(m.id)}">${esc(m.label)}</a>`).join('')
   + (LINKS.youtube ? `<a href="${esc(LINKS.youtube)}" target="_blank" rel="noopener">YouTube</a>` : '');
