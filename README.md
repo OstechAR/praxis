@@ -92,6 +92,15 @@ home-page section if it has a `heading`) or `pages` in `content.js`:
 `'g'` gold (money), `'b'` blue (information), `'w'` white, `'o'` outline.
 `[['g', 6], ['o', 1]]` is six gold blocks then one outline.
 
+## Fonts and video stills
+Geist is served from `assets/fonts/`, not from Google, so a page does not wait
+on another address before it can show text. Its licence is
+`assets/fonts/LICENSE.txt`. The interactive pieces keep their own fonts.
+
+Video stills come from YouTube as WebP files, which are about a third of the
+size of the JPEGs. Nothing needs doing per video: the site works out the
+address from the video's `youtube` id and falls back to a JPEG if it must.
+
 ## If the site shows "content file didn't load"
 The last edit to `content.js` has a typo — usually a missing comma between
 entries or an unclosed quote. Undo the edit in GitHub's history and retry.
