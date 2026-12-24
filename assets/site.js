@@ -11,7 +11,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const EMBLEM = '<svg viewBox="-1 -1 2 2" aria-hidden="true"><circle r="1" fill="#D4AF37"/><circle r=".865" fill="none" stroke="#000" stroke-opacity=".38" stroke-width=".035"/><circle r=".785" fill="none" stroke="#000" stroke-opacity=".28" stroke-width=".02"/><path fill="#000" fill-rule="evenodd" d="M-.48 .61H-.245V.165H.095A.375 .38 0 0 0 .095-.595H-.48ZM-.245-.378H.135V-.055H-.245Z"/></svg>';
 
 for (const el of document.querySelectorAll('[data-brand]')) {
-  el.innerHTML = EMBLEM + '<b>Praxis</b><span>by Oakridge</span>';
+  el.innerHTML = EMBLEM + '<b>Praxis</b> <span>by Oakridge</span>';
   el.setAttribute('aria-label', 'Praxis by Oakridge, home');
 }
 
@@ -67,14 +67,17 @@ function poster(item, wide) {
 
 /* ---------- YouTube: a still image first, the player only on request ---------- */
 const ytId = (v) => (/^[\w-]{6,20}$/.test(v.youtube || '') ? v.youtube : '');
-const ytStill = (id, wide) => `https://i.ytimg.com/vi/${id}/${wide ? 'hq720' : 'oardefault'}.jpg`;
+// YouTube keeps WebP stills, about a third of the size of the JPEGs, under vi_webp.
+const ytStill = (id, file) => `https://i.ytimg.com/${file.endsWith('.webp') ? 'vi_webp' : 'vi'}/${id}/${file}`;
 const watchUrl = (v) => (ytId(v) ? (isFilm(v) ? `https://www.youtube.com/watch?v=${ytId(v)}` : `https://www.youtube.com/shorts/${ytId(v)}`) : v.url || '');
 
 function stillImg(v, wide) {
   const id = ytId(v);
-  // A Short with no custom thumbnail has no "oardefault"; "oar2" is a clean vertical frame.
-  const spare = (wide ? ['hqdefault'] : ['oar2', 'hqdefault']).map((f) => `https://i.ytimg.com/vi/${id}/${f}.jpg`).join('|');
-  return `<img src="${ytStill(id, wide)}" data-alt-src="${spare}" alt="" loading="lazy">`;
+  // Tried in order. A Short with no custom thumbnail has no "oardefault"; "oar2" is a
+  // clean vertical frame. The JPEGs are for a browser that cannot show WebP.
+  const files = wide ? ['hq720.webp', 'hq720.jpg', 'hqdefault.jpg'] : ['oardefault.webp', 'oar2.webp', 'oar2.jpg', 'hqdefault.jpg'];
+  const [first, ...spare] = files.map((f) => ytStill(id, f));
+  return `<img src="${first}" data-alt-src="${spare.join('|')}" alt="" loading="lazy" decoding="async">`;
 }
 
 /* The picture on a card: the video's own still when it has one, otherwise its block poster. */
@@ -413,6 +416,7 @@ function renderInteractive() {
       <p class="lede">Explanations you move through yourself, at your own speed.</p>
     </header>
     <section class="group">
+      <h2 class="sr">Available now</h2>
       ${out.length ? `<div class="pieces">${out.map(pieceCard).join('')}</div>` : '<p class="empty">Nothing published here yet.</p>'}
     </section>
     ${next.length ? `<section class="group"><h2>Coming up</h2><div class="pieces">${next.map(pieceCard).join('')}</div></section>` : ''}
@@ -516,7 +520,11 @@ function render(moved) {
   for (const host of Object.values(embedHosts)) host.hidden = true;
 
   if (isEmbed) mountEmbed(page.embed).hidden = false;
-  else view.innerHTML = page.html();
+  else {
+    view.innerHTML = page.html();
+    // The first pictures are on screen as the page opens: fetch them straight away, not lazily.
+    [...view.querySelectorAll('img[loading="lazy"]')].slice(0, 2).forEach((img, i) => { img.loading = 'eager'; if (!i) img.fetchPriority = 'high'; });
+  }
 
   for (const a of document.querySelectorAll('#site-nav a')) {
     if (a.dataset.page === page.nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -577,3 +585,17 @@ $('#foot-nav').innerHTML = menu.map((m) => `<a href="#/${esc(m.id)}">${esc(m.lab
 state.path = readHash();
 render(false);
 })();
+
+/* A video starts sooner if the browser has already reached YouTube. Do that the
+   moment a play button is pointed at, touched or focused, and only then. */
+let warmed = false;
+function warmVideo(e) {
+  if (warmed || !e.target.closest || !e.target.closest('[data-play]')) return;
+  warmed = true;
+  for (const host of ['https://www.youtube-nocookie.com', 'https://i.ytimg.com']) {
+    const link = document.createElement('link');
+    link.rel = 'preconnect'; link.href = host;
+    document.head.appendChild(link);
+  }
+}
+for (const type of ['pointerover', 'touchstart', 'focusin']) document.addEventListener(type, warmVideo, { passive: true });
